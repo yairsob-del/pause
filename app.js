@@ -147,7 +147,7 @@ function startFlow(targetId, code) {
   if (opened && passMissed(state.events, code, target.allow)) { flow = { target, code, opened: true, missed: true, i: 0, steps: ['continued'] }; return; }
   const found = target ? signs(state, target) : [];
   // Logged as abandoned first. The answer updates it, so closing the page needs no handler.
-  const ev = { id: uid(), at: Date.now(), target: target?.name || '', code, outcome: 'abandoned', before: null, after: null, feeling: '', trigger: '', helped: '', lapse: false, signs: found };
+  const ev = { id: uid(), at: Date.now(), target: target?.name || '', code, outcome: 'abandoned', before: null, after: null, feeling: '', trigger: '', helped: '', lapse: null, note: '', truth: '', signs: found };
   state.events.push(ev);
   save();
   const seen = state.events.length;
@@ -157,7 +157,10 @@ function startFlow(targetId, code) {
   };
 }
 const signText = e => (e.signs || []).map(k => SIGNS[k]).join(', ');
-const matchingPlan = () => state.plans.find(p => planMatches(p, flow.ev.feeling, new Date()));
+const matchingPlan = () => {
+  const text = flow.ev.signs.includes('hour') && decided(state);
+  return text ? { text, tonight: true } : state.plans.find(p => planMatches(p, flow.ev.feeling, new Date()));
+};
 function next() {
   const { ev, target } = flow, now = flow.steps[flow.i];
   const sign = now === 'feeling' && target && feelingSign(state.events, ev.feeling) ? 'feeling' : now === 'want' && ev.want === WANTS[0] && 'again';
@@ -223,6 +226,12 @@ function rating(value, before, onpick) {
   return { box, place };
 }
 
+// Picked once for each stop, so going on does not swap it.
+function truth() {
+  if (!flow.truth) { flow.truth = pickTruth(state.events, flow.ev, flow.target?.type); flow.ev.truth = flow.truth.id; save(); }
+  const { text, more, by } = flow.truth;
+  return [quote(text), h('p', { class: 'lead above' }, more), by && h('p', { class: 'small muted above', dir: 'ltr' }, by)];
+}
 const quote = text => h('h1', { class: `reason above${text.length > 90 ? ' long' : ''}`, tabindex: -1 }, text);
 const STEPS = {
   breathe() {
@@ -238,11 +247,12 @@ const STEPS = {
     };
     const { y, r } = size();
     Sea.set({ y, storm: .12, sun: .1, r, x: 1 }, 0);
-    const began = Date.now();
+    // Longer when it is harder, because the wait is one of the parts that work.
+    const began = Date.now(), total = state.breath * (flow.ev.signs.some(s => s === 'hour' || s === 'repeat') ? 2 : 1);
     let phase = '';
     const tick = () => {
       const t = (Date.now() - began) / 1000;
-      if (t >= state.breath) return next();
+      if (t >= total) return next();
       const now = t % 10 < 4 ? 'in' : 'out';
       if (now !== phase) {
         phase = now;
@@ -250,7 +260,7 @@ const STEPS = {
         const { y, r, big } = size();
         if (!calm.matches) Sea.set(now === 'in' ? { y: y - 26, sun: .85, storm: .12, r: big, x: 1 } : { y, sun: .1, storm: 0, r, x: 1 }, now === 'in' ? 4000 : 6000, 'breath');
       }
-      rest.textContent = `עוד ${Math.ceil(state.breath - t)} שניות`;
+      rest.textContent = `עוד ${Math.ceil(total - t)} שניות`;
     };
     requestAnimationFrame(tick);
     const id = setInterval(tick, 100), turn = () => { phase = ''; };
@@ -268,7 +278,12 @@ const STEPS = {
   feeling() { choice('מה ההרגשה עכשיו?', FEELINGS, 'feeling', true); },
   trigger() { choice('מה קרה רגע לפני?', TRIGGERS, 'trigger'); },
   plan() {
-    step([h('p', { class: 'lead above' }, 'התוכנית שכתבתי לרגע כזה'), quote(matchingPlan().text)], exits('הלאה', next));
+    const p = matchingPlan();
+    step([h('p', { class: 'lead above' }, p.tonight ? 'מה שהחלטתי להלילה' : 'התוכנית שכתבתי לרגע כזה'), quote(p.text)], exits('הלאה', next));
+    scenery();
+  },
+  truth() {
+    step(truth(), exits('הלאה', next));
     scenery();
   },
   reason() {
@@ -289,7 +304,7 @@ const STEPS = {
   decide() {
     const { ev } = flow;
     if (ev.before == null) {
-      step([title('מה עכשיו?'), h('p', { class: 'lead above' }, 'שתי האפשרויות פתוחות.')], exits('להמשיך בכל זאת', () => finish('continued')));
+      step(flow.truth ? [title('מה עכשיו?'), h('p', { class: 'lead above' }, 'שתי האפשרויות פתוחות.')] : truth(), exits('להמשיך בכל זאת', () => finish('continued')));
       return scenery();
     }
     const change = h('p', { class: 'lead above', role: 'status' });
@@ -303,8 +318,9 @@ const STEPS = {
     r.place(1100);
   },
   left() {
-    const n = state.events.filter(e => e.outcome === 'left').length;
-    step([h('h1', { class: 'breath above', tabindex: -1 }, 'יצאתי'), h('p', { class: 'lead above' }, n === 1 ? 'זו הפעם הראשונה שבחרתי לצאת.' : `בחרתי לצאת ${times(n)} עד היום.`)], btn('primary', 'סיום', () => go('home')));
+    const n = state.events.filter(avoided).length;
+    step([h('h1', { class: 'breath above', tabindex: -1 }, 'יצאתי'), h('p', { class: 'lead above' }, n === 1 ? 'זו הפעם הראשונה שבחרתי לצאת.' : `בחרתי לצאת ${times(n)} עד היום.`),
+      flow.ev.signs.includes('hour') && h('p', { class: 'lead above' }, 'הצעד הבא: הטלפון לטעינה, מחוץ לחדר.')], btn('primary', 'סיום', () => go('home')));
     root.querySelector('.flow-main').classList.add('still');
     sea(() => ({ y: innerHeight * .68, storm: 0, sun: 1, r: Math.min(innerWidth * .26, innerHeight * .13), x: 1 }), 3200, 'breath');
   },
@@ -343,7 +359,7 @@ function runTask(t) {
 }
 
 // ---------- Home ----------
-const legend = () => h('div', { class: 'legend small' }, h('span', {}, h('i', { class: 'dot' }), 'יצאתי'), h('span', {}, h('i', { class: 'dot other' }), 'המשכתי או נסגר'));
+const legend = (solid = 'יצאתי', hollow = 'המשכתי או נסגר') => h('div', { class: 'legend small' }, h('span', {}, h('i', { class: 'dot' }), solid), h('span', {}, h('i', { class: 'dot other' }), hollow));
 
 function weekCard() {
   const days = insights(state.events).days.slice(-7);
@@ -366,19 +382,67 @@ function prepare() {
   return rows.length > 0 && group('להכין מראש', h('ul', { class: 'rows' }, rows));
 }
 
+function nightCard() {
+  const now = decided(state), set = text => { state.tonight = { at: Date.now(), text }; save(); render(); };
+  if (now) return group('ההחלטה להלילה', h('p', { class: 'plan-then' }, now), h('div', {}, btn('link', 'לשנות', () => set(''))));
+  return group('מה ההחלטה להלילה?', h('p', { class: 'muted small' }, inHours(state.risk.from, state.risk.to, new Date()) ? 'זה יופיע בכל עצירה עד הבוקר.' : `מחליטים עכשיו, לא אחרי ${state.risk.from}. זה יופיע בעצירה.`), h('div', { class: 'pair' }, NIGHTS.map(o => btn('plain', o, () => set(o)))));
+}
+
+// ---------- Writing down ----------
+function log(kind) {
+  const lapse = kind === 'lapse', local = t => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const pickOne = (label, name, list) => field(label, h('select', { name }, options([['', 'לא בטוח'], ...list.map(x => [x, x])], '')));
+  page(lapse ? 'לרשום מעידה' : 'לרשום דחף שעבר', lapse ? 'בלי ציון ובלי נזיפה. רק מה שיעזור לזהות את הפעם הבאה.' : 'גם מה שלא קרה נספר.', [
+    card(h('form', { class: 'stack', onsubmit: e => {
+      const v = values(e), at = Math.min(Date.now(), new Date(v.at).getTime() || Date.now());
+      state.events.push({ id: uid(), at, target: '', code: '', outcome: 'noted', before: null, after: null, feeling: v.feeling, trigger: v.trigger, want: '', helped: '', lapse, note: v.note.trim(), truth: '', signs: [] });
+      state.events.sort((a, b) => a.at - b.at);
+      save();
+      go(lapse ? 'after' : 'insights');
+    } }, field('מתי', h('input', { type: 'datetime-local', name: 'at', value: local(Date.now()), max: local(Date.now()), required: true })),
+      pickOne('מה הרגשתי', 'feeling', FEELINGS), pickOne('מה קרה רגע לפני', 'trigger', TRIGGERS),
+      field(lapse ? 'מה היה הצעד הראשון לשם?' : 'מה עזר?', h('textarea', { name: 'note', rows: 2, maxlength: 500 })), h('button', { class: 'primary' }, 'לשמור'))),
+  ], { back: '#home', tab: 'home' });
+}
+
+// The hour after a lapse decides more than the lapse itself.
+function after() {
+  const call = contactLink(state.contact);
+  page('נרשם. כאן זה נגמר.', '', [
+    card(h('p', { class: 'plan-then' }, 'המשפט הבא יהיה "כבר נפלתי, אז לא משנה". הוא לא נכון.'), h('p', {}, 'מעידה אחת היא אירוע. מה שקורה בשעה הקרובה הוא החלטה, והיא עוד פתוחה.')),
+    group('עכשיו', h('ol', { class: 'signs' }, ['לסגור את מה שפתוח ולהניח את הטלפון', 'לקום, לשתות מים, לעבור חדר', 'לכתוב מה עושים בפעם הבאה באותו מצב'].map(x => h('li', {}, x))),
+      h('div', { class: 'pair' }, link('plain', 'לכתוב תוכנית', '#plans'), call && link('plain', `לדבר עם ${state.contact.name || 'מישהו'}`, call))),
+    link('primary', 'סיום', '#home'),
+  ], { tab: 'home' });
+}
+
+function know() {
+  const item = (text, more, by, url) => card(h('h2', {}, text), h('p', {}, more), by && h('p', { class: 'small', dir: 'ltr' }, link('link', by, url)));
+  page('חשוב לדעת', 'רוב המחקרים נעשו על עישון, אלכוהול ושימוש בטלפון. הם לא מבטיחים מה יעבוד אצלי.', [
+    TRUTHS.filter(t => typeof t.text === 'string').map(t => item(t.text, t.more, t.by, t.url)),
+    item('למה לרשום', 'ב-138 מחקרים, מי שעקב אחרי ההתקדמות שלו הגיע ליעד יותר ממי שלא עקב.', 'Harkin et al., 2016', 'https://doi.org/10.1037/bul0000025'),
+    item('למה קשוח, אבל בלי נזיפות', 'סקירה של ארבעה עשורים לא מצאה ניסוי שבו עימות עזר בגמילה. בושה דווקא נקשרה לחזרה לשתייה. לכן הקשיחות כאן היא נגד התירוצים, לא נגדי.', 'White & Miller, 2007. Randles & Tracy, 2013', 'https://www.chestnut.org/Resources/849ce299-9728-4e63-9c0a-68012b87e745/2007-Confrontation-in-Addiction-Treatment.pdf'),
+  ], { back: '#setup' });
+}
+
 function home() {
-  const left = state.events.filter(e => e.outcome === 'left').length;
-  const today = state.events.filter(e => startOfDay(e.at) === startOfDay(Date.now()));
+  const left = state.events.filter(avoided).length;
+  const today = stops(state.events).filter(e => startOfDay(e.at) === startOfDay(Date.now()));
   const todayLeft = today.filter(e => e.outcome === 'left').length;
-  const ask = state.events.findLast(e => e.outcome === 'continued' && !e.helped && Date.now() - e.at < 2 * DAY);
+  const ask = state.events.findLast(e => !avoided(e) && !e.helped && e.lapse !== false && Date.now() - e.at < 2 * DAY);
   const answer = text => { ask.helped = text; save(); render(); };
   const body = [
     // The installed app and the browser do not share data, and shortcuts open the browser.
     navigator.standalone && card(h('p', { class: 'small' }, 'עצירות שנפתחות לבד נשמרות בדפדפן, ולא כאן.')),
-    ask && card(h('h2', {}, 'מה היה עוזר בפעם הקודמת?'), h('p', { class: 'muted small' }, stopLine(ask)),
+    ask?.lapse === null && card(h('h2', {}, 'איך זה נגמר?'), h('p', { class: 'muted small' }, stopLine(ask)),
+      h('div', { class: 'pair' }, btn('plain', 'הייתה מעידה', () => { ask.lapse = true; save(); go('after'); }), btn('plain', 'לא הייתה', () => { ask.lapse = false; save(); render(); })),
+      h('div', {}, btn('link', 'לא עכשיו', () => answer('-')))),
+    eveningNow(state.risk) && nightCard(),
+    ask?.lapse && card(h('h2', {}, 'מה היה עוזר בפעם הקודמת?'), h('p', { class: 'muted small' }, stopLine(ask)),
       h('div', { class: 'pair' }, ['עוד קצת זמן', 'מישהו לדבר איתו', 'משימה אחרת', 'כלום, זה בסדר'].map(o => btn('plain', o, () => answer(o)))),
       h('div', {}, btn('link', 'לא עכשיו', () => answer('-')))),
-    state.events.length > 0 && weekCard(),
+    group('לרשום', h('div', { class: 'pair' }, link('plain', 'הייתה מעידה', '#log/lapse'), link('plain', 'דחף שעבר', '#log/passed'))),
+    stops(state.events).length > 0 && weekCard(),
     full && card(h('p', {}, 'הדפדפן לא מאפשר לשמור כרגע. מה שנעשה עכשיו לא יישמר.')),
     prepare(),
     state.events.length > 0 && Date.now() - Math.max(state.lastExport, state.events[0].at) > 7 * DAY && card(h('div', { class: 'row' }, h('span', { class: 'badge' }, icon('data')),
@@ -408,15 +472,30 @@ function scrub(chart, count, first, label, onpick) {
   return box;
 }
 
-function daysChart(days) {
+// Solid is the choice to stop, hollow is the rest.
+function barsChart(name, days, label, say, since, key) {
   const max = Math.max(1, ...days.map(d => d.left + d.other));
   const read = h('p', { class: 'read' });
   const cols = days.map(d => h('div', {}, d.other > 0 && h('i', { class: 'other', '--h': `${d.other / max * 92}%` }), d.left > 0 && h('i', { '--h': `${d.left / max * 92}%` })));
-  return group('שבועיים אחרונים', read, scrub(h('div', { class: 'bars' }, cols), days.length, days.length - 1, 'עצירות לפי יום', i => {
+  return group(name, read, scrub(h('div', { class: 'bars' }, cols), days.length, days.length - 1, label, i => {
     cols.forEach((c, n) => c.classList.toggle('on', n === i));
-    const d = days[i];
-    return read.textContent = `${new Date(d.at).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' })}. עצירות: ${d.left + d.other}, יציאות: ${d.left}`;
-  }), h('div', { class: 'axis small muted', 'aria-hidden': 'true' }, h('span', {}, 'לפני שבועיים'), h('span', {}, 'היום')), legend());
+    return read.textContent = say(days[i]);
+  }), h('div', { class: 'axis small muted', 'aria-hidden': 'true' }, h('span', {}, since), h('span', {}, 'היום')), key);
+}
+const daysChart = days => barsChart('שבועיים אחרונים', days, 'עצירות לפי יום', d => `${new Date(d.at).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' })}. עצירות: ${d.left + d.other}, יציאות: ${d.left}`, 'לפני שבועיים', legend());
+
+function recordCards() {
+  const weeks = record(state.events), sum = (list, k) => list.reduce((n, w) => n + w[k], 0), last = weeks.slice(-4);
+  const slips = lapses(state.events, Date.now()), hard = slips.filter(e => state.risk.from && state.risk.to && inHours(state.risk.from, state.risk.to, new Date(e.at))).length;
+  const tile = (n, text) => h('p', {}, h('b', { class: 'count num' }, String(n)), text);
+  return [
+    group('ארבעה שבועות אחרונים', h('div', { class: 'pair' }, tile(sum(last, 'avoided'), 'נמנעו'), tile(sum(last, 'lapses'), 'מעידות')),
+      h('p', { class: 'muted small' }, 'נמנעה: יצאתי מעצירה, או רשמתי דחף שעבר.'), h('div', { class: 'pair' }, link('plain', 'הייתה מעידה', '#log/lapse'), link('plain', 'דחף שעבר', '#log/passed'))),
+    weeks.some(w => w.avoided || w.lapses) && barsChart('שבוע אחרי שבוע', weeks.map(w => ({ from: w.from, left: w.avoided, other: w.lapses })), 'מעידות לפי שבוע',
+      w => `שבוע מ-${new Date(w.from).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}. נמנעו: ${w.left}, מעידות: ${w.other}`, 'לפני 8 שבועות', legend('נמנעו', 'מעידות')),
+    slips.length >= 3 && [hard > 0 && card(h('h2', {}, `${hard} מתוך ${slips.length} מעידות היו בשעות הקשות`), h('p', { class: 'muted small' }, 'בחודשיים האחרונים. ההחלטה מתקבלת לפני שהשעות מתחילות.')),
+      rankChart('מה הרגשתי לפני מעידות', countBy(slips, 'feeling')), rankChart('מה קרה לפני מעידות', countBy(slips, 'trigger'))],
+  ];
 }
 
 function hoursChart(hours) {
@@ -447,14 +526,15 @@ function insightsPage() {
   const s = insights(state.events);
   const outcomes = { left: 'יצאתי', continued: 'המשכתי', abandoned: 'נסגר באמצע' };
   const recent = state.events.slice(-12).reverse();
-  const log = recent.length > 0 && group('עצירות אחרונות', h('p', { class: 'muted small' }, 'רק אני מחליט אם משהו היה מעידה.'),
-    h('ul', { class: 'rows' }, recent.map(e => h('li', {}, h('span', { class: 'text' }, h('b', {}, outcomes[e.outcome]), h('span', { class: 'muted small' }, stopLine(e)), signText(e) && h('span', { class: 'muted small' }, signText(e))),
-      h('label', { class: 'lapse small' }, h('span', {}, 'מעידה'), h('input', { type: 'checkbox', checked: e.lapse, onchange: ev => { e.lapse = ev.target.checked; save(); } }))))));
-  if (!s.enough) return page('עוד מוקדם לראות דפוס', `אחרי ${MIN_EVENTS} עצירות יופיעו כאן השעות וההרגשות שחוזרות.`, [card(h('h2', {}, `${s.total} מתוך ${MIN_EVENTS}`),
-    h('div', { class: 'ten', 'aria-hidden': 'true' }, Array.from({ length: MIN_EVENTS }, (_, i) => h('i', { class: i < s.total ? 'dot' : 'dot other' })))), log], { tab: 'insights' });
+  const list = recent.length > 0 && group('רישום אחרון', h('p', { class: 'muted small' }, 'רק אני מחליט אם משהו היה מעידה.'),
+    h('ul', { class: 'rows' }, recent.map(e => h('li', {}, h('span', { class: 'text' }, h('b', {}, e.outcome !== 'noted' ? outcomes[e.outcome] : e.lapse ? 'מעידה שרשמתי' : 'דחף שעבר'), h('span', { class: 'muted small' }, e.outcome === 'noted' ? when(e.at) : stopLine(e)), e.note && h('span', { class: 'small' }, e.note), signText(e) && h('span', { class: 'muted small' }, signText(e))),
+      e.outcome === 'noted' ? removeBtn('events', e, when(e.at)) : h('label', { class: 'lapse small' }, h('span', {}, 'מעידה'), h('input', { type: 'checkbox', checked: e.lapse, onchange: ev => { e.lapse = ev.target.checked; save(); render(); } }))))));
+  if (!s.enough) return page('עוד מוקדם לראות דפוס', `אחרי ${MIN_EVENTS} עצירות יופיעו כאן השעות וההרגשות שחוזרות.`, [recordCards(), card(h('h2', {}, `${s.total} מתוך ${MIN_EVENTS}`),
+    h('div', { class: 'ten', 'aria-hidden': 'true' }, Array.from({ length: MIN_EVENTS }, (_, i) => h('i', { class: i < s.total ? 'dot' : 'dot other' })))), list], { tab: 'insights' });
   page(`ב-${s.share}% מהעצירות בחרתי לצאת`, '', [
+    recordCards(),
     s.before != null && changeChart(s.before, s.after), daysChart(s.days), hoursChart(s.hours),
-    rankChart('מה הרגשתי', s.feelings), rankChart('מה קרה רגע לפני', s.triggers), log], { tab: 'insights' });
+    rankChart('מה הרגשתי', s.feelings), rankChart('מה קרה רגע לפני', s.triggers), list], { tab: 'insights' });
 }
 
 // ---------- Forms ----------
@@ -499,7 +579,7 @@ function setup() {
       } }, h('p', { class: 'muted small' }, 'השם יופיע בעצירה, ואפשר לבחור מה יהיה בה. החיבור עצמו נעשה בקיצור.'),
         field('סוג', h('select', { name: 'type' }, options([['app', 'אפליקציה'], ['store', 'חנות אפליקציות'], ['site', 'אתר'], ['browser', 'דפדפן']], 'app'))),
         field('שם', h('input', { name: 'name', required: true, maxlength: 80, autocomplete: 'off', autocapitalize: 'off' })), h('button', { class: 'primary' }, 'להוסיף')))),
-    group('השעות הקשות שלי', h('p', { class: 'muted small' }, 'בשעות האלה העצירה ארוכה יותר. צריך למלא את שתיהן, ואפשר לעבור את חצות.'), hours(state.risk, 'קשה לי משעה', 'עד שעה')),
+    group('השעות הקשות שלי', h('p', { class: 'muted small' }, 'בשעות האלה העצירה ארוכה יותר והנשימה כפולה. ארבע שעות לפני כן תופיע בבית השאלה מה ההחלטה להלילה. צריך למלא את שתיהן, ואפשר לעבור את חצות.'), hours(state.risk, 'קשה לי משעה', 'עד שעה')),
     adder('מה עוד מאריך עצירה', false, h('ul', { class: 'signs' }, ['באתי להוריד משהו שכבר מחקתי', 'זו עצירה שלישית בתוך חצי שעה', 'חנות או דפדפן נפתחו מיד אחרי עצירה במקום אחר', 'השעה או ההרגשה חזרו לפני מעידות שסימנתי'].map(x => h('li', {}, x)))),
     group('מה יופיע בעצירה', h('ul', { class: 'rows' },
       navRow('heart', 'הסיבות שלי', state.reasons.length ? `כרטיסים: ${state.reasons.length}` : 'עוד אין', '#reasons'),
@@ -507,7 +587,7 @@ function setup() {
       navRow('person', 'למי לפנות', state.contact.name || 'עוד לא נבחר', '#contact'))),
     card(field('זמן נשימה', h('select', { onchange: e => { state.breath = Number(e.target.value); save(); } }, options([[10, '10 שניות'], [20, '20 שניות'], [30, '30 שניות']], state.breath))),
       field('מראה', h('select', { onchange: e => { state.theme = e.target.value; save(); applyTheme(); } }, options([['auto', 'לפי הטלפון'], ['light', 'יום'], ['dark', 'לילה']], state.theme)))),
-    card(h('ul', { class: 'rows' }, navRow('data', 'הנתונים שלי', 'גיבוי, שחזור ומחיקה', '#data'))),
+    card(h('ul', { class: 'rows' }, navRow('heart', 'חשוב לדעת', 'מה המחקר אומר על דחפים ומעידות', '#know'), navRow('data', 'הנתונים שלי', 'גיבוי, שחזור ומחיקה', '#data'))),
     h('p', { class: 'muted small' }, 'Pause הוא כלי לעזרה עצמית, לא טיפול.'),
   ], { tab: 'setup' });
 }
@@ -602,7 +682,7 @@ function data() {
 }
 
 // ---------- Routing ----------
-const ROUTES = { home, insights: insightsPage, plans, setup, target: targetPage, reasons, tasks, contact, data };
+const ROUTES = { home, insights: insightsPage, plans, setup, target: targetPage, reasons, tasks, contact, data, log, after, know };
 function reset() {
   cleanup();
   cleanup = () => {};

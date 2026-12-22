@@ -116,6 +116,7 @@ section.group > h2 { padding-inline-start: .25rem; }
 .home-scene { display: flex; flex-direction: column; min-block-size: max(33rem, calc(100svh - 8.5rem)); padding-block: max(1.5rem, env(safe-area-inset-top)) 1.5rem; }
 .home-scene h1 { font-size: 1.5rem; letter-spacing: -.01em; line-height: 1.25; }
 .total { display: block; font-size: clamp(6.5rem, 38vw, 10rem); line-height: .88; font-weight: 700; letter-spacing: -.055em; margin-block-end: .5rem; }
+.count { display: block; font-size: 3rem; line-height: 1; font-weight: 700; }
 .today { text-align: center; font-size: 1.125rem; font-weight: 600; margin-block-start: 1.75rem; }
 
 .tabs { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); box-shadow: 0 -1px 0 var(--line); padding-block: .375rem max(.375rem, env(safe-area-inset-bottom)); }

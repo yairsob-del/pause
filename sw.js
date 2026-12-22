@@ -1,5 +1,5 @@
 // Offline copy of the whole app. Raise VERSION with every release, or phones keep the old files.
-const VERSION = 'pause-11';
+const VERSION = 'pause-12';
 const FILES = ['./', 'style.css', 'logic.js', 'sea.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', event => event.waitUntil((async () => {
