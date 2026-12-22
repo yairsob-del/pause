@@ -66,6 +66,7 @@ button, summary { cursor: pointer; }
 .lead { font-size: 1.125rem; }
 .breath { font-size: min(17vw, 6.5rem); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; }
 .reason { font-size: clamp(2rem, 9.5vw, 2.75rem); line-height: 1.22; font-weight: 700; letter-spacing: -.015em; text-wrap: pretty; }
+.reason.long { font-size: 1.375rem; line-height: 1.4; letter-spacing: 0; }
 .reason-photo { inline-size: 100%; block-size: 38dvh; object-fit: cover; border-radius: 1.5rem; box-shadow: var(--lift); margin-block-end: .75rem; }
 /* Sticky, so leaving stays one tap away on small screens and with large text. */
 .foot {
@@ -198,6 +199,15 @@ details[open] > summary { display: none; }
 .hbars li { display: grid; grid-template-columns: 1fr auto; gap: .25rem .75rem; }
 .hbars .track { grid-column: 1 / -1; block-size: .625rem; border-radius: 4px; background: var(--fill); }
 .hbars .track i { display: block; block-size: 100%; inline-size: var(--h); border-radius: 4px; background: var(--accent); }
+
+/* A phone on its side: smaller words and buttons next to each other. */
+@media (max-height: 26rem) {
+  .flow-main { padding-block: .75rem; gap: .25rem; }
+  .breath { font-size: 3rem; }
+  .foot { grid-auto-flow: column; grid-auto-columns: 1fr; align-items: center; gap: .75rem; }
+  .foot .quiet:empty { display: none; }
+  .foot .primary { min-block-size: 3rem; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

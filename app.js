@@ -6,6 +6,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 
 // ---------- State ----------
 // shortcut: localStorage holds about 5 MB, move the photos to IndexedDB if that fills up
+let raw = null, full = false;
 let state = load();
 let flow = null;
 let cleanup = () => {};
@@ -13,13 +14,36 @@ let notice = '';
 // A newer version is ready. It loads on the way home, so it never cuts a stop or a form.
 let stale = false;
 
+// Rebuilt field by field like a backup file, so damaged data cannot leave an empty screen.
 function load() {
-  // The empty state fills in fields that an older version did not save.
-  try { const saved = JSON.parse(localStorage.getItem(KEY)); return { ...emptyState(), ...(saved?.demo ? dropSample(saved) : saved) }; } catch { return emptyState(); }
+  try {
+    raw = localStorage.getItem(KEY);
+    const saved = JSON.parse(raw);
+    return saved ? cleanImport(saved.demo ? dropSample(saved) : saved) : emptyState();
+  } catch {
+    try { if (raw) localStorage.setItem(`${KEY}-damaged`, raw); } catch { /* nothing more to do */ }
+    return emptyState();
+  }
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; }
+  const text = JSON.stringify(state);
+  try { localStorage.setItem(KEY, text); raw = text; full = false; } catch { full = true; }
+  return !full;
 }
+// Every stop opens a new tab. Without this an old tab would save its old copy over the newer stops.
+function sync() {
+  try { if (localStorage.getItem(KEY) === raw) return; } catch { return; }
+  // The open page still holds the old objects, so they are updated and not replaced. Otherwise its next change is lost.
+  const old = state;
+  state = load();
+  for (const k of ['contact', 'risk']) state[k] = Object.assign(old[k], state[k]);
+  for (const k of ['events', 'targets', 'reasons', 'tasks', 'plans']) state[k] = state[k].map(x => Object.assign(old[k].find(o => o.id === x.id) || {}, x));
+  if (flow?.ev && !state.events.includes(flow.ev)) state.events.push(flow.ev);
+  // A page with fields stays as it is, so nothing typed is erased.
+  if (!flow && !root.querySelector('textarea, input:not([type=checkbox])')) render();
+}
+addEventListener('storage', e => { if (e.key === KEY) sync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 function applyTheme() {
   const dark = state.theme === 'dark' || (state.theme === 'auto' && night.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -112,13 +136,13 @@ const card = (...kids) => h('section', { class: 'card' }, kids);
 const group = (name, ...kids) => h('section', { class: 'group' }, h('h2', {}, name), h('div', { class: 'card' }, kids));
 
 // ---------- Intervention flow ----------
-function begin(targetId) { flow = null; go(`flow/${encodeURIComponent(targetId)}`); }
+const begin = targetId => go(`flow/${encodeURIComponent(targetId)}`);
 
 function startFlow(targetId) {
   const opened = triggerTarget(state.targets, targetId);
   const target = opened || state.targets.find(t => t.id === targetId);
   // The shortcut cannot know my settings, so a place that is off now goes straight to the pass and is not logged.
-  if (opened && !stopsNow(target)) { flow = { arg: targetId, target, opened: true, off: true, i: 0, steps: ['continued'] }; return; }
+  if (opened && !stopsNow(target)) { flow = { target, opened: true, off: true, i: 0, steps: ['continued'] }; return; }
   const found = target ? signs(state, target) : [];
   // Logged as abandoned first. The answer updates it, so closing the page needs no handler.
   const ev = { id: uid(), at: Date.now(), target: target?.name || '', outcome: 'abandoned', before: null, after: null, feeling: '', trigger: '', helped: '', lapse: false, signs: found };
@@ -126,7 +150,7 @@ function startFlow(targetId) {
   save();
   const seen = state.events.length;
   flow = {
-    arg: targetId, target, ev, opened: !!opened, i: 0, reason: seen % (state.reasons.length || 1), task: seen % (state.tasks.length || 1),
+    target, ev, opened: !!opened, i: 0, reason: seen % (state.reasons.length || 1), task: seen % (state.tasks.length || 1),
     steps: flowSteps(state, target, found),
   };
 }
@@ -142,22 +166,23 @@ function next() {
   }
   flow.i++;
   if (flow.steps[flow.i] === 'plan' && !matchingPlan()) flow.i++;
-  render();
+  showStep();
 }
 function finish(outcome) {
   flow.ev.outcome = outcome;
   save();
   flow.steps = [outcome];
   flow.i = 0;
-  render();
-  // Browsers reload old tabs, and that must not start and log a stop that never happened.
-  flow.arg = null;
-  history.replaceState(null, '', '#home');
+  showStep();
 }
 // The sea starts as rough as the urge and settles a little with every step.
 const settle = () => (flow.ev.before ?? 4) / 10 * .7 * (1 - flow.i / flow.steps.length);
 
+// The buttons stay in one place, so a double tap would also press the next step.
+let shown = 0;
+root.addEventListener('click', e => { if (flow && Date.now() - shown < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
 function step(main, foot) {
+  shown = Date.now();
   mount(flow.steps.length > 1 && h('div', { class: 'flow-top above', role: 'img', 'aria-label': `שלב ${flow.i + 1} מתוך ${flow.steps.length}` }, flow.steps.map((_, i) => h('i', { class: i <= flow.i && 'done' }))),
     h('main', { class: 'flow-main' }, main), h('footer', { class: 'foot' }, foot));
 }
@@ -196,6 +221,7 @@ function rating(value, before, onpick) {
   return { box, place };
 }
 
+const quote = text => h('h1', { class: `reason above${text.length > 90 ? ' long' : ''}`, tabindex: -1 }, text);
 const STEPS = {
   breathe() {
     const word = h('p', { class: 'breath above', role: 'status' }, 'לשאוף');
@@ -203,9 +229,12 @@ const STEPS = {
     step([h('h1', { class: 'lead above', tabindex: -1 }, flow.target ? `רגע לפני ${flow.target.name}` : 'טוב שעצרתי'),
       flow.ev.signs.length > 0 && h('p', { class: 'above' }, `סימנים עכשיו: ${signText(flow.ev)}`), word, rest], exits());
     root.querySelector('.flow-main').classList.add('still');
-    const y = Math.min(innerHeight * .66, footY());
     // At its highest the sun reaches 2.25 radiuses above the sea, so this keeps it clear of the words.
-    const big = Math.max(24, Math.min(innerWidth * .28, (y - 26 - rest.getBoundingClientRect().bottom - 20) / 2.25)), r = big * .8;
+    const size = () => {
+      const y = Math.min(innerHeight * .66, footY()), big = Math.max(8, Math.min(innerWidth * .28, (y - 46 - rest.getBoundingClientRect().bottom) / 2.25));
+      return { y, big, r: big * .8 };
+    };
+    const { y, r } = size();
     Sea.set({ y, storm: .12, sun: .1, r, x: 1 }, 0);
     const began = Date.now();
     let phase = '';
@@ -216,13 +245,15 @@ const STEPS = {
       if (now !== phase) {
         phase = now;
         word.textContent = now === 'in' ? 'לשאוף' : 'לנשוף';
+        const { y, r, big } = size();
         if (!calm.matches) Sea.set(now === 'in' ? { y: y - 26, sun: .85, storm: .12, r: big, x: 1 } : { y, sun: .1, storm: 0, r, x: 1 }, now === 'in' ? 4000 : 6000, 'breath');
       }
       rest.textContent = `עוד ${Math.ceil(state.breath - t)} שניות`;
     };
     requestAnimationFrame(tick);
-    const id = setInterval(tick, 100);
-    cleanup = () => clearInterval(id);
+    const id = setInterval(tick, 100), turn = () => { phase = ''; };
+    addEventListener('resize', turn);
+    cleanup = () => { clearInterval(id); removeEventListener('resize', turn); };
   },
   urge() {
     const r = rating(flow.ev.before ?? 5, null, v => { flow.ev.before = v; save(); root.querySelector('.foot .quiet').textContent = 'הלאה'; });
@@ -235,14 +266,14 @@ const STEPS = {
   feeling() { choice('מה ההרגשה עכשיו?', FEELINGS, 'feeling', true); },
   trigger() { choice('מה קרה רגע לפני?', TRIGGERS, 'trigger'); },
   plan() {
-    step([h('p', { class: 'lead above' }, 'התוכנית שכתבתי לרגע כזה'), h('h1', { class: 'reason above', tabindex: -1 }, matchingPlan().text)], exits('הלאה', next));
+    step([h('p', { class: 'lead above' }, 'התוכנית שכתבתי לרגע כזה'), quote(matchingPlan().text)], exits('הלאה', next));
     scenery();
   },
   reason() {
     const r = state.reasons[flow.reason % state.reasons.length];
     step([r.photo && h('img', { class: 'reason-photo above', src: r.photo, alt: r.text ? '' : 'התמונה שבחרתי' }),
-      h('p', { class: 'lead above' }, 'למה זה חשוב לי'), h('h1', { class: 'reason above', tabindex: -1 }, r.text),
-      state.reasons.length > 1 && h('p', { class: 'above' }, btn('link', 'סיבה אחרת', () => { flow.reason++; render(); }))], exits('הלאה', next));
+      h('p', { class: 'lead above' }, 'למה זה חשוב לי'), quote(r.text),
+      state.reasons.length > 1 && h('p', { class: 'above' }, btn('link', 'סיבה אחרת', () => { flow.reason++; showStep(); }))], exits('הלאה', next));
     scenery();
   },
   task() {
@@ -250,7 +281,7 @@ const STEPS = {
     const call = contactLink(state.contact);
     step([h('p', { class: 'lead above' }, 'משהו קטן לעשות עכשיו'), title(t.text),
       h('div', { class: 'float-area' }, h('button', { class: 'buoy', type: 'button', onclick: () => runTask(t) }, h('span', { class: 'disc' }, 'להתחיל', h('small', {}, mins(t.min))))),
-      h('div', { class: 'pills above' }, state.tasks.length > 1 && btn('plain', 'משהו אחר', () => { flow.task++; render(); }), call && link('plain', `לדבר עם ${state.contact.name || 'מישהו'}`, call))], exits('דילוג', next));
+      h('div', { class: 'pills above' }, state.tasks.length > 1 && btn('plain', 'משהו אחר', () => { flow.task++; showStep(); }), call && link('plain', `לדבר עם ${state.contact.name || 'מישהו'}`, call))], exits('דילוג', next));
     sea(() => ({ y: top$('.buoy').top + top$('.buoy').height * .66, storm: settle(), sun: .3, r: 40 }));
   },
   decide() {
@@ -289,8 +320,7 @@ function choice(q, options, key, glyphs) {
 }
 
 function runTask(t) {
-  cleanup();
-  fit = null;
+  reset();
   const end = Date.now() + t.min * 60000;
   const time = h('span', { class: 'time num', role: 'timer' });
   step([h('p', { class: 'lead above' }, 'יש זמן'), title(t.text), h('div', { class: 'float-area' }, h('div', { class: 'buoy' }, h('span', { class: 'disc' }, time)))], exits('סיימתי', next));
@@ -347,6 +377,7 @@ function home() {
       h('div', { class: 'pair' }, ['עוד קצת זמן', 'מישהו לדבר איתו', 'משימה אחרת', 'כלום, זה בסדר'].map(o => btn('plain', o, () => answer(o)))),
       h('div', {}, btn('link', 'לא עכשיו', () => answer('-')))),
     state.events.length > 0 && weekCard(),
+    full && card(h('p', {}, 'הדפדפן לא מאפשר לשמור כרגע. מה שנעשה עכשיו לא יישמר.')),
     prepare(),
     state.events.length > 0 && Date.now() - Math.max(state.lastExport, state.events[0].at) > 7 * DAY && card(h('div', { class: 'row' }, h('span', { class: 'badge' }, icon('data')),
       h('p', { class: 'text small' }, h('b', {}, 'הגיע הזמן לגבות'), h('span', { class: 'muted' }, 'עבר יותר משבוע בלי גיבוי.')), link('link', 'לגיבוי', '#data'))),
@@ -427,7 +458,7 @@ function insightsPage() {
 // ---------- Forms ----------
 const field = (label, control) => h('label', { class: 'field' }, h('span', {}, label), control);
 const options = (list, value) => list.map(([v, t]) => { const o = h('option', { value: v }, t); o.selected = v === value; return o; });
-const removeBtn = (list, item, name) => h('button', { class: 'link', type: 'button', 'aria-label': `להסיר: ${name}`, onclick: () => { state[list] = state[list].filter(x => x !== item); save(); render(); } }, 'להסיר');
+const removeBtn = (list, item, name) => h('button', { class: 'link', type: 'button', 'aria-label': `להסיר: ${name}`, onclick: () => { state[list] = state[list].filter(x => x.id !== item.id); save(); render(); } }, 'להסיר');
 const values = e => { e.preventDefault(); return Object.fromEntries(new FormData(e.target)); };
 const adder = (label, open, form) => h('details', { open }, h('summary', { class: 'plain' }, label), h('div', { class: 'card' }, h('h2', {}, label), form));
 const toggle = (label, get, set) => h('li', {}, h('label', { class: 'check' }, h('span', {}, label), h('input', { type: 'checkbox', role: 'switch', class: 'switch', checked: get, onchange: e => { set(e.target.checked); save(); } })));
@@ -489,7 +520,7 @@ function targetPage(id) {
     group('מה יופיע', h('p', { class: 'muted small' }, 'הסיבה והמשימה מופיעות רק כשיש סימן נוסף, למשל שעה קשה.'), h('ul', { class: 'rows' }, toggle('שאלות קצרות', t.steps.checkin, v => { t.steps.checkin = v; }), toggle('סיבה שלי', t.steps.reason, v => { t.steps.reason = v; }), toggle('משימה קצרה', t.steps.task, v => { t.steps.task = v; }))),
     group('אם המשכתי', field('לא לעצור שוב במשך', h('select', { onchange: e => { t.allow = Number(e.target.value); save(); } }, options([...new Set([2, 5, 10, 15, 30, t.allow])].sort((a, b) => a - b).map(n => [n, mins(n)]), t.allow)))),
     btn('primary', 'לנסות את העצירה', () => begin(t.id)),
-    h('div', {}, btn('link', 'להסיר מהרשימה', () => { state.targets = state.targets.filter(x => x !== t); save(); go('setup'); })),
+    h('div', {}, btn('link', 'להסיר מהרשימה', () => { state.targets = state.targets.filter(x => x.id !== t.id); save(); go('setup'); })),
   ], { back: '#setup' });
 }
 
@@ -570,16 +601,25 @@ function data() {
 
 // ---------- Routing ----------
 const ROUTES = { home, insights: insightsPage, plans, setup, target: targetPage, reasons, tasks, contact, data };
-function render() {
+function reset() {
   cleanup();
-  fit = null;
   cleanup = () => {};
+  fit = null;
+}
+function showStep() {
+  reset();
+  STEPS[flow.steps[flow.i]]();
+}
+function render() {
   let [name, arg = ''] = location.hash.slice(1).split('/');
   try { arg = decodeURIComponent(arg); } catch { arg = ''; }
   if (name === 'flow') {
-    if (flow?.arg !== arg) startFlow(arg); // a shortcut may open another stop in the same tab
-    return STEPS[flow.steps[flow.i]]();
+    startFlow(arg);
+    // Browsers reload old tabs. With another address that leads home and does not log a stop that never happened.
+    history.replaceState(null, '', '#stop');
+    return showStep();
   }
+  reset();
   flow = null;
   const show = Object.hasOwn(ROUTES, name) ? ROUTES[name] : home;
   if (stale && show === home) return location.reload();
