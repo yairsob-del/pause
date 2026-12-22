@@ -10,6 +10,8 @@ let state = load();
 let flow = null;
 let cleanup = () => {};
 let notice = '';
+// A newer version is ready. It loads on the way home, so it never cuts a stop or a form.
+let stale = false;
 
 function load() {
   // The empty state fills in fields that an older version did not save.
@@ -566,11 +568,28 @@ function render() {
     return STEPS[flow.steps[flow.i]]();
   }
   flow = null;
-  (Object.hasOwn(ROUTES, name) ? ROUTES[name] : home)(arg);
+  const show = Object.hasOwn(ROUTES, name) ? ROUTES[name] : home;
+  if (stale && show === home) return location.reload();
+  show(arg);
 }
 addEventListener('hashchange', render);
 night.addEventListener('change', applyTheme);
 applyTheme();
 Sea.start();
 render();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker;
+  let controlled = !!sw.controller;
+  sw.addEventListener('controllerchange', () => {
+    // The first install also fires this, and there is nothing newer to load then.
+    stale = controlled;
+    controlled = true;
+    if (stale && root.querySelector('.home-scene')) location.reload();
+  });
+  // Browsers check for a new version late, and an installed app is resumed more often than loaded.
+  const check = reg => reg.update().catch(() => {});
+  sw.register('sw.js').then(reg => {
+    check(reg);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(reg); });
+  });
+}
