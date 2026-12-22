@@ -5,7 +5,7 @@ const night = matchMedia('(prefers-color-scheme: dark)');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // ---------- State ----------
-// shortcut: localStorage for the design build, move to IndexedDB before real use (photos fill it fast)
+// shortcut: localStorage holds about 5 MB, move the photos to IndexedDB if that fills up
 let state = load();
 let flow = null;
 let cleanup = () => {};
@@ -15,7 +15,7 @@ let stale = false;
 
 function load() {
   // The empty state fills in fields that an older version did not save.
-  try { const saved = JSON.parse(localStorage.getItem(KEY)); return saved ? { ...emptyState(), ...saved } : demoState(); } catch { return demoState(); }
+  try { const saved = JSON.parse(localStorage.getItem(KEY)); return { ...emptyState(), ...(saved?.demo ? dropSample(saved) : saved) }; } catch { return emptyState(); }
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; }
@@ -52,6 +52,8 @@ const when = t => {
   const days = Math.round((startOfDay(Date.now()) - startOfDay(t)) / DAY);
   return `${days === 0 ? 'היום' : days === 1 ? 'אתמול' : new Date(t).toLocaleDateString('he-IL', { day: 'numeric', month: 'long' })}, ${clock(t)}`;
 };
+// The isolate marks keep an English name from pulling the date to its side.
+const stopLine = e => `\u2068${e.target || 'עצירה ידנית'}\u2069, ${when(e.at)}`;
 
 function svg(tag, attrs, ...kids) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -114,9 +116,9 @@ function begin(targetId) { flow = null; go(`flow/${encodeURIComponent(targetId)}
 
 function startFlow(targetId) {
   const opened = triggerTarget(state.targets, targetId);
-  // A stop opened by a shortcut is real use, so the sample data must not affect it.
-  if (opened && state.demo) { state = { ...emptyState(), theme: state.theme }; return startFlow(targetId); }
   const target = opened || state.targets.find(t => t.id === targetId);
+  // The shortcut cannot know my settings, so a place that is off now goes straight to the pass and is not logged.
+  if (opened && !stopsNow(target)) { flow = { arg: targetId, target, opened: true, off: true, i: 0, steps: ['continued'] }; return; }
   const found = target ? signs(state, target) : [];
   // Logged as abandoned first. The answer updates it, so closing the page needs no handler.
   const ev = { id: uid(), at: Date.now(), target: target?.name || '', outcome: 'abandoned', before: null, after: null, feeling: '', trigger: '', helped: '', lapse: false, signs: found };
@@ -148,6 +150,9 @@ function finish(outcome) {
   flow.steps = [outcome];
   flow.i = 0;
   render();
+  // Browsers reload old tabs, and that must not start and log a stop that never happened.
+  flow.arg = null;
+  history.replaceState(null, '', '#home');
 }
 // The sea starts as rough as the urge and settles a little with every step.
 const settle = () => (flow.ev.before ?? 4) / 10 * .7 * (1 - flow.i / flow.steps.length);
@@ -194,11 +199,13 @@ function rating(value, before, onpick) {
 const STEPS = {
   breathe() {
     const word = h('p', { class: 'breath above', role: 'status' }, 'לשאוף');
-    const rest = h('p', { class: 'lead num above', 'aria-hidden': 'true' });
+    const rest = h('p', { class: 'lead num above', 'aria-hidden': 'true' }, '\u00a0');
     step([h('h1', { class: 'lead above', tabindex: -1 }, flow.target ? `רגע לפני ${flow.target.name}` : 'טוב שעצרתי'),
       flow.ev.signs.length > 0 && h('p', { class: 'above' }, `סימנים עכשיו: ${signText(flow.ev)}`), word, rest], exits());
     root.querySelector('.flow-main').classList.add('still');
-    const y = innerHeight * .64, r = Math.min(innerWidth * .22, innerHeight * .12), big = r * 1.25;
+    const y = Math.min(innerHeight * .66, footY());
+    // At its highest the sun reaches 2.25 radiuses above the sea, so this keeps it clear of the words.
+    const big = Math.max(24, Math.min(innerWidth * .28, (y - 26 - rest.getBoundingClientRect().bottom - 20) / 2.25)), r = big * .8;
     Sea.set({ y, storm: .12, sun: .1, r, x: 1 }, 0);
     const began = Date.now();
     let phase = '';
@@ -269,7 +276,7 @@ const STEPS = {
     sea(() => ({ y: innerHeight * .68, storm: 0, sun: 1, r: Math.min(innerWidth * .26, innerHeight * .13), x: 1 }), 3200, 'breath');
   },
   continued() {
-    step([h('h1', { class: 'breath above', tabindex: -1 }, 'ממשיכים'), h('p', { class: 'lead above' }, flow.target ? `לא תהיה כאן עצירה נוספת במשך ${mins(flow.target.allow)}.` : 'אפשר לחזור לכאן בכל רגע.')],
+    step([h('h1', { class: 'breath above', tabindex: -1 }, flow.off ? 'בלי עצירה' : 'ממשיכים'), h('p', { class: 'lead above' }, flow.off ? 'לפי ההגדרות שלי, עכשיו לא עוצרים כאן.' : flow.target ? `לא תהיה כאן עצירה נוספת במשך ${mins(flow.target.allow)}.` : 'אפשר לחזור לכאן בכל רגע.')],
       flow.opened ? link('primary', `לפתוח ל${flow.target.allow === 1 ? '' : '-'}${mins(flow.target.allow)}`, passLink(flow.target)) : btn('primary', 'סיום', () => go('home')));
     sea(() => ({ y: innerHeight * .66, storm: .1, sun: .5, r: Math.min(innerWidth * .19, 84) }), 1800);
   },
@@ -317,8 +324,15 @@ function weekCard() {
   })), legend());
 }
 
-const targetRow = (t, hint) => h('li', {}, h('a', { class: 'row', href: `#target/${encodeURIComponent(t.id)}` }, h('span', { class: 'badge' }, icon(t.type)),
-  h('span', { class: 'text' }, h('b', {}, t.name), h('span', { class: 'muted small' }, hint)), icon('next')));
+// What is still missing before Pause can help by itself. Disappears once everything is done.
+function prepare() {
+  const rows = [
+    !state.events.some(e => e.target) && navRow('app', 'לחבר לאייפון', 'כדי ש-Pause ייפתח לבד', 'install.html'),
+    !state.reasons.length && navRow('heart', 'לכתוב סיבה אחת', 'היא תופיע ברגע הנכון', '#reasons'),
+    !(state.risk.from && state.risk.to) && navRow('task', 'לסמן שעות קשות', 'אז העצירה תהיה ארוכה יותר', '#setup'),
+  ].filter(Boolean);
+  return rows.length > 0 && group('להכין מראש', h('ul', { class: 'rows' }, rows));
+}
 
 function home() {
   const left = state.events.filter(e => e.outcome === 'left').length;
@@ -327,21 +341,15 @@ function home() {
   const ask = state.events.findLast(e => e.outcome === 'continued' && !e.helped && Date.now() - e.at < 2 * DAY);
   const answer = text => { ask.helped = text; save(); render(); };
   const body = [
-    // Only iOS Safari has this flag. The installed app keeps its own data, so install before using it.
-    navigator.standalone === false && card(h('h2', {}, 'להתקין את Pause'), h('p', {}, 'בספארי: כפתור השיתוף, ואז "הוספה למסך הבית". להשאיר את "פתיחה כיישום אינטרנט" דלוק.'),
-      h('p', { class: 'muted small' }, 'מה שנשמר כאן בספארי לא עובר לאפליקציה.')),
-    ask && card(h('h2', {}, 'מה היה עוזר בפעם הקודמת?'), h('p', { class: 'muted small' }, `${ask.target || 'עצירה ידנית'}, ${when(ask.at)}`),
+    // The installed app and the browser do not share data, and shortcuts open the browser.
+    navigator.standalone && card(h('p', { class: 'small' }, 'עצירות שנפתחות לבד נשמרות בדפדפן, ולא כאן.')),
+    ask && card(h('h2', {}, 'מה היה עוזר בפעם הקודמת?'), h('p', { class: 'muted small' }, stopLine(ask)),
       h('div', { class: 'pair' }, ['עוד קצת זמן', 'מישהו לדבר איתו', 'משימה אחרת', 'כלום, זה בסדר'].map(o => btn('plain', o, () => answer(o)))),
       h('div', {}, btn('link', 'לא עכשיו', () => answer('-')))),
     state.events.length > 0 && weekCard(),
-    state.targets.length > 0 && group('איפה עוצרים אותי', h('ul', { class: 'rows' }, state.targets.map(t => {
-      const last = state.events.findLast(e => e.target === t.name);
-      return targetRow(t, !t.enabled ? 'כבוי' : last ? `עצירה אחרונה: ${when(last.at)}` : 'עוד לא הייתה עצירה');
-    }))),
-    state.events.length > 0 && Date.now() - state.lastExport > 7 * DAY && card(h('div', { class: 'row' }, h('span', { class: 'badge' }, icon('data')),
-      h('p', { class: 'text small' }, h('b', {}, 'הגיע הזמן לגבות'), h('span', { class: 'muted' }, 'עבר יותר משבוע מהגיבוי האחרון.')), link('link', 'לגיבוי', '#data'))),
-    state.demo && h('p', { class: 'small muted' }, 'המספרים כאן הם דוגמה. ', btn('link', 'להתחיל נקי', () => { state = { ...emptyState(), theme: state.theme }; save(); render(); })),
-    !state.events.length && !state.targets.length && card(h('h2', {}, 'איפה לעצור אותי?'), h('p', { class: 'muted' }, 'אפשר לבחור אפליקציות ואתרים שלפניהם תהיה עצירה קצרה.'), link('plain', 'לבחור', '#setup')),
+    prepare(),
+    state.events.length > 0 && Date.now() - Math.max(state.lastExport, state.events[0].at) > 7 * DAY && card(h('div', { class: 'row' }, h('span', { class: 'badge' }, icon('data')),
+      h('p', { class: 'text small' }, h('b', {}, 'הגיע הזמן לגבות'), h('span', { class: 'muted' }, 'עבר יותר משבוע בלי גיבוי.')), link('link', 'לגיבוי', '#data'))),
   ];
   mount(h('main', { class: 'home-scene' },
     h('h1', { class: 'above', tabindex: -1 }, left ? [h('span', { class: 'total num' }, String(left)), left === 1 ? 'פעם שבחרתי לצאת' : 'פעמים שבחרתי לצאת'] : 'כאן עוצרים לרגע'),
@@ -407,9 +415,10 @@ function insightsPage() {
   const outcomes = { left: 'יצאתי', continued: 'המשכתי', abandoned: 'נסגר באמצע' };
   const recent = state.events.slice(-12).reverse();
   const log = recent.length > 0 && group('עצירות אחרונות', h('p', { class: 'muted small' }, 'רק אני מחליט אם משהו היה מעידה.'),
-    h('ul', { class: 'rows' }, recent.map(e => h('li', {}, h('span', { class: 'text' }, h('b', {}, outcomes[e.outcome]), h('span', { class: 'muted small' }, `${e.target || 'עצירה ידנית'}, ${when(e.at)}`), signText(e) && h('span', { class: 'muted small' }, signText(e))),
+    h('ul', { class: 'rows' }, recent.map(e => h('li', {}, h('span', { class: 'text' }, h('b', {}, outcomes[e.outcome]), h('span', { class: 'muted small' }, stopLine(e)), signText(e) && h('span', { class: 'muted small' }, signText(e))),
       h('label', { class: 'lapse small' }, h('span', {}, 'מעידה'), h('input', { type: 'checkbox', checked: e.lapse, onchange: ev => { e.lapse = ev.target.checked; save(); } }))))));
-  if (!s.enough) return page('עוד מוקדם לראות דפוס', `אחרי ${MIN_EVENTS} עצירות יופיעו כאן השעות וההרגשות שחוזרות. עד עכשיו: ${s.total}.`, [log], { tab: 'insights' });
+  if (!s.enough) return page('עוד מוקדם לראות דפוס', `אחרי ${MIN_EVENTS} עצירות יופיעו כאן השעות וההרגשות שחוזרות.`, [card(h('h2', {}, `${s.total} מתוך ${MIN_EVENTS}`),
+    h('div', { class: 'ten', 'aria-hidden': 'true' }, Array.from({ length: MIN_EVENTS }, (_, i) => h('i', { class: i < s.total ? 'dot' : 'dot other' })))), log], { tab: 'insights' });
   page(`ב-${s.share}% מהעצירות בחרתי לצאת`, '', [
     s.before != null && changeChart(s.before, s.after), daysChart(s.days), hoursChart(s.hours),
     rankChart('מה הרגשתי', s.feelings), rankChart('מה קרה רגע לפני', s.triggers), log], { tab: 'insights' });
@@ -449,16 +458,14 @@ const navRow = (name, text, hint, href) => h('li', {}, h('a', { class: 'row', hr
 function setup() {
   page('הגדרות', '', [
     h('section', { class: 'group' }, h('h2', {}, 'איפה לעצור אותי'),
-      state.targets.length > 0 && h('div', { class: 'card' }, h('ul', { class: 'rows' }, state.targets.map(t => targetRow(t, !t.enabled ? 'כבוי' : t.from && t.to ? `${t.from} עד ${t.to}` : 'כל היום')))),
-      adder('להוסיף אפליקציה או אתר', !state.targets.length, h('form', { class: 'stack', onsubmit: e => {
+      h('div', { class: 'card' }, h('ul', { class: 'rows' }, navRow('app', 'לחבר לאייפון', 'קיצור אחד שפותח את Pause לבד', 'install.html'),
+        state.targets.map(t => navRow(t.type, t.name, t.enabled === false ? 'כבוי' : t.from && t.to ? `${t.from} עד ${t.to}` : 'כל היום', `#target/${encodeURIComponent(t.id)}`)))),
+      adder('להתאים עצירה למקום מסוים', false, h('form', { class: 'stack', onsubmit: e => {
         const v = values(e), name = v.name.trim();
-        if (!name) return;
-        addTarget(v.type, name);
-      } }, field('סוג', h('select', { name: 'type' }, options([['app', 'אפליקציה'], ['site', 'אתר'], ['store', 'חנות אפליקציות'], ['browser', 'דפדפן']], 'app'))),
-        field('שם או כתובת', h('input', { name: 'name', required: true, maxlength: 80, autocomplete: 'off', autocapitalize: 'off' })), h('button', { class: 'primary' }, 'להוסיף'))),
-      !state.targets.some(t => t.type === 'store') && card(h('div', { class: 'row' }, h('span', { class: 'badge' }, icon('store')),
-        h('p', { class: 'text small' }, h('b', {}, 'לעצור לפני הורדה'), h('span', { class: 'muted' }, 'כשהחנות נפתחת, Pause ישאל מה באתי להוריד. הורדה חוזרת מאריכה את העצירה.'))),
-        btn('plain', 'להוסיף את App Store', () => addTarget('store', 'App Store')))),
+        if (name) addTarget(v.type, name);
+      } }, h('p', { class: 'muted small' }, 'השם יופיע בעצירה, ואפשר לבחור מה יהיה בה. החיבור עצמו נעשה בקיצור.'),
+        field('סוג', h('select', { name: 'type' }, options([['app', 'אפליקציה'], ['store', 'חנות אפליקציות'], ['site', 'אתר'], ['browser', 'דפדפן']], 'app'))),
+        field('שם', h('input', { name: 'name', required: true, maxlength: 80, autocomplete: 'off', autocapitalize: 'off' })), h('button', { class: 'primary' }, 'להוסיף')))),
     group('השעות הקשות שלי', h('p', { class: 'muted small' }, 'בשעות האלה העצירה ארוכה יותר. צריך למלא את שתיהן, ואפשר לעבור את חצות.'), hours(state.risk, 'קשה לי משעה', 'עד שעה')),
     adder('מה עוד מאריך עצירה', false, h('ul', { class: 'signs' }, ['באתי להוריד משהו שכבר מחקתי', 'זו עצירה שלישית בתוך חצי שעה', 'חנות או דפדפן נפתחו מיד אחרי עצירה במקום אחר', 'השעה או ההרגשה חזרו לפני מעידות שסימנתי'].map(x => h('li', {}, x)))),
     group('מה יופיע בעצירה', h('ul', { class: 'rows' },
@@ -536,7 +543,7 @@ function data() {
     h('p', {}, 'כל הנתונים יימחקו מהטלפון. אי אפשר לשחזר בלי קובץ גיבוי.'),
     btn('primary', 'כן, למחוק הכול', () => { state = emptyState(); save(); applyTheme(); notice = 'הכול נמחק.'; render(); }), btn('quiet', 'לבטל', () => render())))));
   page('הנתונים שלי', 'הכול נשמר רק בטלפון הזה.', [
-    group('גיבוי', h('p', { class: 'muted small' }, 'ספארי עלול למחוק נתונים, ולכן כדאי לגבות פעם בשבוע.'), h('p', {}, state.lastExport ? `גיבוי אחרון: ${when(state.lastExport)}` : 'עוד לא היה גיבוי.'),
+    group('גיבוי', h('p', { class: 'muted small' }, 'הדפדפן עלול למחוק נתונים, ולכן כדאי לגבות פעם בשבוע.'), h('p', {}, state.lastExport ? `גיבוי אחרון: ${when(state.lastExport)}` : 'עוד לא היה גיבוי.'),
       btn('primary', 'לשמור גיבוי', async () => {
         const at = Date.now();
         const file = new File([JSON.stringify({ ...state, lastExport: at }, null, 1)], `pause-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
@@ -597,5 +604,7 @@ if ('serviceWorker' in navigator) {
   sw.register('sw.js').then(reg => {
     check(reg);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(reg); });
-  });
+  }).catch(() => {}); // without it the app still works, only not offline
 }
+// Asks the browser not to clear the log when space runs low.
+navigator.storage?.persist?.();

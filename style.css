@@ -119,24 +119,25 @@ section.group > h2 { padding-inline-start: .25rem; }
 
 .tabs { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); box-shadow: 0 -1px 0 var(--line); padding-block: .375rem max(.375rem, env(safe-area-inset-bottom)); }
 #app > .tabs { max-inline-size: none; padding-inline: max(.5rem, calc(50% - 15rem)); }
-.tabs a { min-block-size: 3.25rem; display: grid; place-content: center; justify-items: center; gap: .125rem; color: var(--muted); text-decoration: none; font-size: .875rem; font-weight: 600; border-radius: 1rem; }
+.tabs a { min-block-size: 3.25rem; display: grid; place-content: center; justify-items: center; gap: .125rem; color: var(--muted); text-decoration: none; font-size: min(.875rem, 4vw); font-weight: 600; border-radius: 1rem; }
 .tabs a[aria-current] { color: var(--fg); }
 .tabs a[aria-current] svg { color: var(--accent); }
 
 /* Lists and forms */
 .rows { display: grid; }
 .card > .rows { margin-block: -.5rem; }
-.rows > li { padding-block: .75rem; display: flex; gap: .875rem; align-items: center; justify-content: space-between; }
+.rows > li { padding-block: .75rem; display: flex; flex-wrap: wrap; gap: .875rem; align-items: center; justify-content: space-between; }
 .rows > li + li { border-block-start: 1px solid var(--line); }
-.rows > li > :first-child { flex: 1; min-inline-size: 0; }
-.row { display: flex; align-items: center; gap: .875rem; min-block-size: 2.75rem; text-decoration: none; }
-.row > .text { flex: 1; min-inline-size: 0; }
+.rows > li > :first-child { flex: 1 1 7rem; min-inline-size: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .875rem; min-block-size: 2.75rem; text-decoration: none; }
+.row > .text { flex: 1 1 7rem; min-inline-size: 0; }
 .text > b { display: block; font-weight: 600; }
 .text > span { display: block; }
 .badge { inline-size: 2.75rem; block-size: 2.75rem; border-radius: .875rem; background: var(--tint); display: grid; place-items: center; flex: none; }
 .field { display: grid; gap: .375rem; }
 .field > span { font-weight: 600; font-size: .9375rem; }
 .field input, .field select, .field textarea { inline-size: 100%; min-block-size: 3.25rem; padding: .75rem .875rem; border: 1.5px solid var(--off); border-radius: .875rem; background: var(--card); }
+::file-selector-button { font: inherit; font-weight: 600; color: inherit; background: var(--fill); border: 0; border-radius: .625rem; padding: .375rem .875rem; margin-inline-end: .75rem; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr)); gap: .75rem; }
 .check { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-block-size: 3rem; inline-size: 100%; }
 .check > :first-child { flex: 1; }
@@ -153,6 +154,7 @@ details[open] > summary { display: none; }
 .signs { display: grid; gap: .375rem; padding-inline-start: 1.25rem; list-style: disc; }
 .signs ::marker { color: var(--accent); }
 .install { gap: 1.25rem; }
+.install .back { font-weight: 600; min-block-size: 2.75rem; }
 .install b { white-space: nowrap; }
 .install details h2 { margin-block-end: .75rem; }
 .install ol { list-style: decimal; padding-inline-start: 2.75rem; }
@@ -166,6 +168,7 @@ details[open] > summary { display: none; }
 .week div { display: flex; flex-direction: column-reverse; gap: .25rem; align-items: center; }
 .dot { display: block; inline-size: .9375rem; block-size: .9375rem; border-radius: 50%; background: var(--accent); }
 .dot.other { background: var(--tint); border: 1.5px solid var(--off); }
+.ten { display: flex; flex-wrap: wrap; gap: .375rem; justify-content: space-between; }
 .week .now { font-weight: 700; }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
 .legend span { display: inline-flex; align-items: center; gap: .5rem; }

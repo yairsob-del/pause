@@ -61,10 +61,13 @@ function growFlow(s, target, steps, i, sign) {
   return [...shown, ...flowSteps(s, target, [sign]).filter(step => !shown.includes(step))];
 }
 
+// The place's own switch and hours. A general place has neither, so it always stops.
+const stopsNow = (t, date = new Date()) => t.enabled !== false && inHours(t.from, t.to, date);
+
 // Shortcuts open #flow/<type>, so no app name is ever in a link or in browser history.
 function triggerTarget(targets, type) {
   if (!TYPES.includes(type)) return;
-  const own = targets.filter(t => t.type === type && t.enabled);
+  const own = targets.filter(t => t.type === type);
   return own.length === 1 ? own[0] : { type, name: PLACES[type], allow: 5 };
 }
 // Gives the shortcut the end of the pass as yyyyMMddHHmm. Only the store can be opened again without naming an app.
@@ -104,7 +107,7 @@ function insights(events, now = Date.now()) {
 }
 
 const emptyState = () => ({
-  version: 1, demo: false, theme: 'auto', breath: 10, lastExport: 0,
+  version: 1, theme: 'auto', breath: 10, lastExport: 0,
   targets: [], reasons: [], plans: [], events: [], risk: { from: '', to: '' }, contact: { name: '', phone: '', via: 'tel' },
   tasks: [
     { id: 't1', text: 'לשתות כוס מים', min: 1 }, { id: 't2', text: 'לצאת מהחדר', min: 2 },
@@ -153,36 +156,9 @@ const contactLink = c => {
   return c.via === 'wa' ? `https://wa.me/${digits.replace(/^\+/, '').replace(/^0/, '972')}` : `tel:${digits}`;
 };
 
-// Invented history, so the finished screens can be seen before real use.
-function demoState(now = Date.now()) {
-  const s = emptyState();
-  s.demo = true;
-  s.lastExport = now - 9 * DAY;
-  const steps = { checkin: true, reason: true, task: true };
-  s.targets = [
-    { id: 'demo-app', type: 'app', name: 'אפליקציה לדוגמה', enabled: true, from: '', to: '', allow: 5, steps: { ...steps } },
-    { id: 'demo-site', type: 'site', name: 'example.com', enabled: true, from: '21:00', to: '06:00', allow: 5, steps: { ...steps } },
-    { id: 'demo-store', type: 'store', name: 'App Store', enabled: true, from: '', to: '', allow: 5, steps: { ...steps } },
-  ];
-  s.risk = { from: '22:00', to: '02:00' };
-  s.reasons = [
-    { id: 'r1', text: 'בבוקר אני רוצה לקום עם ראש שקט.', photo: '' },
-    { id: 'r2', text: 'הערב הזה שלי. אני בוחר מה לעשות איתו.', photo: '' },
-  ];
-  s.plans = [{ id: 'p1', from: '23:00', to: '05:00', feeling: 'שעמום', text: 'הטלפון עובר לסלון ואני לוקח ספר למיטה.' }];
-  const hours = [23, 22, 14, 23, 0, 21, 23, 17, 22, 23, 9, 23];
-  for (let i = 0; i < 34; i++) {
-    const at = new Date(now - (i * 0.4 + 0.3) * DAY);
-    at.setHours(hours[i % hours.length], i * 17 % 60, 0, 0);
-    if (at.getTime() > now) at.setDate(at.getDate() - 1);
-    const outcome = i % 4 === 1 ? 'continued' : i % 13 === 6 ? 'abandoned' : 'left';
-    const before = 5 + i % 5;
-    s.events.push({
-      id: `d${i}`, at: at.getTime(), target: s.targets[i % 3 ? 0 : 1].name, outcome, before,
-      after: outcome === 'left' ? before - 1 - i % 4 : before, feeling: FEELINGS[[0, 3, 0, 1, 0, 2][i % 6]],
-      trigger: TRIGGERS[[3, 0, 3, 5, 1][i % 5]], helped: '', lapse: i % 8 === 1, signs: [],
-    });
-  }
-  s.events.sort((a, b) => a.at - b.at);
-  return s;
+// Earlier versions opened with invented data. This keeps only what the user added.
+function dropSample(s) {
+  const own = list => list.filter(x => !/^(demo-.*|d\d+|r1|r2|p1)$/.test(x.id));
+  const sampleRisk = s.risk.from === '22:00' && s.risk.to === '02:00';
+  return { ...s, demo: false, lastExport: 0, events: own(s.events), targets: own(s.targets), reasons: own(s.reasons), plans: own(s.plans), risk: sampleRisk ? { from: '', to: '' } : s.risk };
 }
