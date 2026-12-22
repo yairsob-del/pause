@@ -1,36 +1,5 @@
-// Pure rules, no DOM. Checked by check.html.
-const FEELINGS = ['שעמום', 'לחץ', 'בדידות', 'עייפות', 'כעס', 'אחר'];
-const TRIGGERS = ['דחיתי משימה', 'סיימתי משהו', 'קיבלתי הודעה', 'נכנסתי למיטה', 'הייתה שיחה קשה', 'בלי סיבה ברורה'];
-// iOS cannot report a download, so the store asks. The first answer is a sign.
-const WANTS = ['משהו שכבר מחקתי', 'משהו חדש', 'עדכון', 'סתם להסתכל'];
-// Names for a stop that a shortcut opened when no single marked place fits.
-const PLACES = { app: 'האפליקציה', site: 'האתר', store: 'חנות האפליקציות', browser: 'הדפדפן' };
+// Pure rules, no DOM. The texts are in content.js. Checked by check.html.
 const TYPES = Object.keys(PLACES);
-// Opening a marked place is one sign by itself. Each of these is one more.
-const SIGNS = {
-  hour: 'שעה קשה', repeat: 'כמה עצירות ברצף', around: 'מיד אחרי עצירה במקום אחר',
-  past: 'שעה שחזרה לפני מעידות', feeling: 'הרגשה שחזרה לפני מעידות', again: 'הורדה חוזרת',
-};
-// Shown right before the choice: hard on the urge and its excuses, never on me. "on" ties a card to the moment.
-const TRUTHS = [
-  { id: 'next', on: c => c.fresh, text: 'מעידה אחת לא מחייבת עוד אחת.', more: 'המשפט "כבר נפלתי, אז לא משנה" הוא מה שהופך מעידה אחת לרצף. הוא לא נכון, ולא עובדים לפיו.', by: 'Larimer, Palmer & Marlatt, 1999', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC6760427' },
-  { id: 'night', on: c => c.signs.includes('hour'), text: 'ההחלטה כבר התקבלה. עכשיו רק מקיימים אותה.', more: 'השעות האלה סומנו מראש כקשות. לא פותחים את הדיון מחדש בכל לילה. מניחים את הטלפון.' },
-  { id: 'door', on: c => c.signs.includes('repeat') || c.signs.includes('around'), text: 'זה לא במקרה. הדחף מחפש דלת אחרת.', more: 'כמה עצירות ברצף הן סימן לקום, לא לנסות שוב. הטלפון נשאר כאן, ואני עובר לחדר אחר.' },
-  { id: 'first', on: c => ['store', 'browser'].includes(c.type), text: '"רק לבדוק" זה הצעד הראשון.', more: 'מעידות נבנות מהחלטות קטנות שנראות לא קשורות: להוריד, להיכנס רגע, רק לראות. כאן הכי קל לעצור.', by: 'Larimer, Palmer & Marlatt, 1999', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC6760427' },
-  { id: 'mine', on: c => c.drop, text: c => `אצלי הדחף כבר ירד מ-${c.drop[0]} ל-${c.drop[1]}.`, more: 'זה הממוצע שלי, לפני ואחרי העצירות שמדדתי. שווה לחכות גם הפעם.' },
-  { id: 'feeling', on: c => c.feeling && c.feeling !== 'אחר', text: 'זו הרגשה, לא הוראה.', more: 'אפשר להרגיש את זה ולא לעשות עם זה כלום. מעידה לא פותרת את מה שיש מתחת.' },
-  { id: 'want', text: 'הדחף מבטיח יותר ממה שהוא נותן.', more: 'במוח, לרצות וליהנות הם שני מנגנונים נפרדים. אפשר לרצות בכל הכוח משהו שכבר כמעט לא נהנים ממנו.', by: 'Berridge & Robinson, 2016', url: 'https://doi.org/10.1037/amp0000059' },
-  { id: 'excuse', text: '"רק הפעם" נשמע נכון בכל פעם.', more: 'אם המשפט הזה כבר הופיע לפני מעידה, הוא לא נימוק. הוא הדפוס.' },
-  { id: 'wave', text: 'הדחף לא חייב להיעלם כדי שלא אפעל לפיו.', more: 'בניסוי, מעשנים שלמדו רק להתבונן בדחף הרגישו אותו באותה עוצמה, ובכל זאת עישנו פחות בשבוע שאחרי.', by: 'Bowen & Marlatt, 2009', url: 'https://doi.org/10.1037/a0017127' },
-  { id: 'bill', text: 'את המחיר משלמים מחר בבוקר.', more: 'איך ארגיש חמש דקות אחרי שזה ייגמר? לענות ביושר, ורק אז לבחור.' },
-  { id: 'third', text: 'לצאת עכשיו זה נפוץ יותר ממה שנדמה.', more: 'במחקר על אפליקציה דומה, בערך שליש מהניסיונות נגמרו ביציאה אחרי השהיה קצרה.', by: 'Grüning, Riedel & Lorenz-Spreen, 2023', url: 'https://doi.org/10.1073/pnas.2213114120' },
-];
-// Shown beside the buttons while breathing, answering and doing a task.
-const CHEERS = [
-  'כבר עצרתי. זה כבר משהו.', 'אני מחליט, לא הדחף.', 'אפשר להרגיש את זה ולא לפעול.', 'לא חייבים לנצח את הדחף. מספיק לא לציית לו.',
-  'אני יכול להישאר כאן עוד רגע.', 'מחר אשמח שעצרתי כאן.', 'הדחף לוחץ. אני לא ממהר.',
-];
-const NIGHTS = ['הטלפון נטען מחוץ לחדר', 'במיטה בלי טלפון', 'לישון עד חצות', 'ספר במקום מסך'];
 const MIN_EVENTS = 10;
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -51,16 +20,46 @@ const planMatches = (plan, feeling, date) =>
 const stops = events => events.filter(e => e.outcome !== 'noted');
 const avoided = e => !e.lapse && (e.outcome === 'left' || e.outcome === 'noted');
 
-// The card that fits now and was shown longest ago. Cards tied to the moment come first in the list, so they win a tie.
-function pickTruth(events, ev, type, now = Date.now()) {
-  const { before, after } = insights(events, now);
+// What fits now and was shown longest ago. Cards tied to the moment come first in the list, so they win a tie.
+// "read" leaves out the exercises, for a screen that already has its own question.
+function pickTruth(events, ev, type, now = Date.now(), read = false) {
+  const { before, after } = insights(events, now), slips = events.filter(e => e.lapse), felt = countBy(slips, 'felt')[0];
+  const lines = events.filter(e => e !== ev && e.note && avoided(e));
   const c = {
-    type, signs: ev.signs, feeling: ev.feeling, fresh: events.some(e => e.lapse && now - e.at < DAY),
+    type, signs: ev.signs, feeling: ev.feeling, fresh: slips.some(e => now - e.at < DAY),
     drop: events.filter(e => e.before != null && e.after != null).length >= 3 && after < before && [before, after],
+    line: lines.length > 0 && lines[events.length % lines.length].note, chain: slips.findLast(e => e.outcome === 'noted' && e.note)?.note,
+    felt: felt?.[1] >= 2 && !['הקלה', 'לא יודע'].includes(felt[0]) && felt[0],
   };
   const last = id => events.findLastIndex(e => e.truth === id);
-  const t = TRUTHS.filter(t => !t.on || t.on(c)).sort((a, b) => last(a.id) - last(b.id))[0];
+  const t = TRUTHS.filter(t => !(read && t.ask) && (!t.on || t.on(c))).sort((a, b) => last(a.id) - last(b.id))[0];
   return { ...t, text: typeof t.text === 'function' ? t.text(c) : t.text };
+}
+
+// Shown longest ago first, on the screen and off it in turns. One of the first four that suits the feeling goes to the top.
+function drillOrder(events, tasks, feeling) {
+  const last = id => events.findLastIndex(e => e.drill === id);
+  const all = [...tasks.flatMap((t, i) => DRILLS[i] ? [DRILLS[i], t] : [t]), ...DRILLS.slice(tasks.length)].sort((a, b) => last(a.id) - last(b.id));
+  const fit = all.slice(0, 4).find(d => d.fits?.includes(feeling));
+  return fit ? [fit, ...all.filter(d => d !== fit)] : all;
+}
+
+// How far the urge fell after each exercise I finished, from three times and up.
+function helps(events) {
+  const falls = {};
+  for (const e of events) if (e.done && e.before != null && e.after != null) (falls[e.drill] ??= []).push(e.before - e.after);
+  return Object.entries(falls).filter(([, f]) => f.length >= 3).map(([id, f]) => [id, Math.round(f.reduce((a, b) => a + b) / f.length * 10) / 10])
+    .filter(([, fall]) => fall > 0).sort((a, b) => b[1] - a[1]);
+}
+
+const hourText = h => `${String((h + 24) % 24).padStart(2, '0')}:00`;
+// An hour before and two after, for a plan about one moment.
+const hoursAround = h => ({ from: hourText(h - 1), to: hourText(h + 2) });
+// The moment that comes back most.
+function pattern(events) {
+  const { hours } = insights(events), hour = hours.indexOf(Math.max(...hours)), { from, to } = hoursAround(hour);
+  const near = stops(events).filter(e => inHours(from, to, new Date(e.at))), feeling = countBy(near, 'feeling')[0];
+  return near.length >= 3 && { from, to, feeling: feeling?.[1] >= 3 ? feeling[0] : '' };
 }
 
 // A night belongs to the evening it began in, so its day ends with the hard hours.
@@ -98,7 +97,7 @@ function flowSteps(s, target, found) {
   const start = ['breathe', ...(on.checkin && target?.type === 'store' ? ['want'] : [])];
   if (target && !found.length) return [...start, ...(on.checkin ? ['feeling'] : []), 'plan', 'decide'];
   return [...start, ...(on.checkin ? ['urge', 'feeling', 'trigger'] : []), 'plan',
-    'truth', ...(on.reason && s.reasons.length ? ['reason'] : []), ...(on.task && s.tasks.length ? ['task'] : []), 'decide'];
+    'truth', ...(on.reason && s.reasons.length ? ['reason'] : []), ...(on.task ? ['task'] : []), 'decide'];
 }
 
 // A sign found in the middle of a short stop: keep what was shown, then add everything else.
@@ -169,7 +168,7 @@ function record(events, now = Date.now()) {
 
 const emptyState = () => ({
   version: 1, theme: 'auto', breath: 10, lastExport: 0,
-  targets: [], reasons: [], plans: [], events: [], risk: { from: '22:00', to: '06:00' }, nights: true, tonight: { at: 0, text: '' }, contact: { name: '', phone: '', via: 'tel' },
+  targets: [], reasons: [], plans: [], events: [], risk: { from: '22:00', to: '06:00' }, nights: true, tonight: { at: 0, text: '' }, daily: { i: 0, at: 0 }, contact: { name: '', phone: '', via: 'tel' },
   tasks: [
     { id: 't1', text: 'לשתות כוס מים', min: 1 }, { id: 't2', text: 'לצאת מהחדר', min: 2 },
     { id: 't3', text: '10 סקוואטים', min: 1 }, { id: 't4', text: 'לשטוף פנים', min: 1 },
@@ -197,6 +196,7 @@ function cleanImport(raw) {
     // Data from before the default hours gets them once. After that, hours I clear stay clear.
     risk: raw.nights || raw.risk?.from || raw.risk?.to ? { from: time(raw.risk?.from), to: time(raw.risk?.to) } : base.risk,
     tonight: { at: num(raw.tonight?.at, 0, 8e15, 0), text: str(raw.tonight?.text, 120) },
+    daily: { i: num(raw.daily?.i, 0, 1e6, 0), at: num(raw.daily?.at, 0, 8e15, 0) },
     targets: list(raw.targets, t => ({
       type: pick(t.type, TYPES, 'app'), name: str(t.name, 80), enabled: t.enabled !== false,
       from: time(t.from), to: time(t.to), allow: num(t.allow, 1, 60, 5),
@@ -208,7 +208,8 @@ function cleanImport(raw) {
     events: list(raw.events, e => ({
       at: num(e.at, 0, 8e15, 0), target: str(e.target, 80), code: str(e.code, 64), outcome: pick(e.outcome, ['left', 'continued', 'abandoned', 'noted'], 'abandoned'),
       before: rate(e.before), after: rate(e.after), feeling: pick(e.feeling, FEELINGS, ''), trigger: pick(e.trigger, TRIGGERS, ''), want: pick(e.want, WANTS, ''),
-      helped: str(e.helped, 120), lapse: typeof e.lapse === 'boolean' ? e.lapse : null, note: str(e.note), truth: pick(e.truth, TRUTHS.map(t => t.id), ''), signs: Object.keys(SIGNS).filter(k => Array.isArray(e.signs) && e.signs.includes(k)),
+      helped: str(e.helped, 120), lapse: typeof e.lapse === 'boolean' ? e.lapse : null, note: str(e.note), truth: pick(e.truth, TRUTHS.map(t => t.id), ''),
+      drill: str(e.drill, 60), done: e.done === true, felt: pick(e.felt, AFTERS, ''), signs: Object.keys(SIGNS).filter(k => Array.isArray(e.signs) && e.signs.includes(k)),
     })),
   };
 }

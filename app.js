@@ -1,375 +1,4 @@
-const KEY = 'pause-design';
-const root = document.getElementById('app');
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const night = matchMedia('(prefers-color-scheme: dark)');
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-
-// ---------- State ----------
-// shortcut: localStorage holds about 5 MB, move the photos to IndexedDB if that fills up
-let raw = null, full = false;
-let state = load();
-let flow = null;
-let cleanup = () => {};
-let notice = '';
-// A newer version is ready. It loads on the way home, so it never cuts a stop or a form.
-let stale = false;
-
-// Rebuilt field by field like a backup file, so damaged data cannot leave an empty screen.
-function load() {
-  try {
-    raw = localStorage.getItem(KEY);
-    const saved = JSON.parse(raw);
-    return saved ? cleanImport(saved.demo ? dropSample(saved) : saved) : emptyState();
-  } catch {
-    try { if (raw) localStorage.setItem(`${KEY}-damaged`, raw); } catch { /* nothing more to do */ }
-    return emptyState();
-  }
-}
-function save() {
-  const text = JSON.stringify(state);
-  try { localStorage.setItem(KEY, text); raw = text; full = false; } catch { full = true; }
-  return !full;
-}
-// Every stop opens a new tab. Without this an old tab would save its old copy over the newer stops.
-function sync() {
-  try { if (localStorage.getItem(KEY) === raw) return; } catch { return; }
-  // The open page still holds the old objects, so they are updated and not replaced. Otherwise its next change is lost.
-  const old = state;
-  state = load();
-  for (const k of ['contact', 'risk']) state[k] = Object.assign(old[k], state[k]);
-  for (const k of ['events', 'targets', 'reasons', 'tasks', 'plans']) state[k] = state[k].map(x => Object.assign(old[k].find(o => o.id === x.id) || {}, x));
-  if (flow?.ev && !state.events.includes(flow.ev)) state.events.push(flow.ev);
-  // A page with fields stays as it is, so nothing typed is erased.
-  if (!flow && !root.querySelector('textarea, input:not([type=checkbox])')) render();
-}
-addEventListener('storage', e => { if (e.key === KEY) sync(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
-function applyTheme() {
-  const dark = state.theme === 'dark' || (state.theme === 'auto' && night.matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  // Same as the top of the sky in sea.js, so the status bar blends in.
-  document.querySelector('meta[name="theme-color"]').content = dark ? '#0B1122' : '#F5F5F0';
-  Sea.draw();
-}
-
-// ---------- DOM helpers ----------
-function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k.startsWith('--')) el.style.setProperty(k, v);
-    else if (k === 'value' || k === 'checked') el[k] = v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...kids.flat(Infinity).filter(x => x != null && x !== false));
-  return el;
-}
-const btn = (cls, text, onclick) => h('button', { class: cls, type: 'button', onclick }, text);
-const link = (cls, text, href) => h('a', { class: cls, href }, text);
-const title = text => h('h1', { tabindex: -1, class: 'above' }, text);
-const go = hash => { location.hash === `#${hash}` ? render() : location.hash = hash; };
-const times = n => n === 1 ? 'פעם אחת' : `${n} פעמים`;
-const mins = n => n === 1 ? 'דקה' : n === 2 ? '2 דקות' : `${n} דקות`;
-const clock = t => new Date(t).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-const when = t => {
-  const days = Math.round((startOfDay(Date.now()) - startOfDay(t)) / DAY);
-  return `${days === 0 ? 'היום' : days === 1 ? 'אתמול' : new Date(t).toLocaleDateString('he-IL', { day: 'numeric', month: 'long' })}, ${clock(t)}`;
-};
-// The isolate marks keep an English name from pulling the date to its side.
-const stopLine = e => `\u2068${e.target || 'עצירה ידנית'}\u2069, ${when(e.at)}`;
-
-function svg(tag, attrs, ...kids) {
-  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  el.append(...kids);
-  return el;
-}
-const draw = (d, w = 24, hgt = 24) => svg('svg', { viewBox: `0 0 ${w} ${hgt}`, width: w, height: hgt, 'aria-hidden': 'true' }, svg('path', { d }));
-const ICONS = {
-  home: 'M2 9c3-4 6-4 9 0s7 4 11 0M2 16c3-4 6-4 9 0s7 4 11 0',
-  insights: 'M4 20V12M10 20V5M16 20V9M21 20V14',
-  plans: 'M12 21V13M12 13C12 8 6 9 6 4M12 13C12 8 18 9 18 4M3.5 6.5 6 4l2.5 2.5M15.5 6.5 18 4l2.5 2.5',
-  setup: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5',
-  next: 'M14 6l-6 6 6 6', back: 'M10 6l6 6-6 6', grip: 'M7 9.5 12 4.5l5 5M7 14.5l5 5 5-5',
-  app: 'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M11 18h2',
-  site: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18',
-  store: 'M5 8h14l1 11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2L5 8M8.5 11V7a3.5 3.5 0 0 1 7 0v4',
-  browser: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M3 9h18M6.5 6.5h.01M9.5 6.5h.01',
-  heart: 'M12 20C5 15 3 12 3 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.5C21 12 19 15 12 20',
-  task: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2',
-  person: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21c1-5 4-6 8-6s7 1 8 6',
-  data: 'M12 3v11M7.5 9.5 12 14l4.5-4.5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
-};
-const icon = name => draw(ICONS[name]);
-// Each feeling is drawn as its own kind of water.
-const GLYPHS = {
-  'שעמום': 'M4 12H44', 'לחץ': 'M4 12l4-7 6 14 6-14 6 14 6-14 6 14 4-7', 'בדידות': 'M4 19H44M24 5a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
-  'עייפות': 'M4 5C17 5 17 19 30 19H44', 'כעס': 'M4 20H13L19 3l6 17 6-12 5 12h8', 'אחר': 'M4 12c6-9 12-9 20 0s14 9 20 0',
-};
-
-const top$ = sel => root.querySelector(sel).getBoundingClientRect();
-const footY = () => top$('.foot').top - 34;
-
-// Remembers how the sea fits this screen, so a rotation or resize can fit it again.
-let fit = null;
-function sea(where, ms, ease) { fit = where; Sea.set(where(), ms, ease); }
-addEventListener('resize', () => { if (fit) Sea.set(fit(), 0); });
-
-// ---------- Layouts ----------
-function mount(...nodes) {
-  document.body.classList.toggle('in-flow', !!flow);
-  root.replaceChildren(...nodes.filter(Boolean));
-  scrollTo(0, 0);
-  root.querySelector('h1')?.focus({ preventScroll: true });
-}
-const TABS = [['home', 'בית'], ['insights', 'תובנות'], ['plans', 'תוכניות'], ['setup', 'הגדרות']];
-const tabBar = tab => h('nav', { class: 'tabs', 'aria-label': 'ראשי' }, TABS.map(([id, text]) => h('a', { href: `#${id}`, 'aria-current': id === tab && 'page' }, icon(id), text)));
-const sheet = kids => h('div', { class: 'sheet above' }, h('div', {}, kids));
-
-function page(name, lead, kids, { back, tab } = {}) {
-  mount(h('header', { class: 'hero above' }, back && h('a', { class: 'back', href: back }, icon('back'), 'חזרה'), h('h1', { tabindex: -1 }, name), lead && h('p', {}, lead)),
-    sheet(kids), tabBar(tab || 'setup'));
-  sea(() => ({ y: top$('.sheet').top + scrollY - 44, storm: 0, sun: .45, r: 26 }), 900);
-}
-const card = (...kids) => h('section', { class: 'card' }, kids);
-const group = (name, ...kids) => h('section', { class: 'group' }, h('h2', {}, name), h('div', { class: 'card' }, kids));
-
-// ---------- Intervention flow ----------
-const begin = targetId => go(`flow/${encodeURIComponent(targetId)}`);
-
-function startFlow(targetId, code) {
-  const opened = triggerTarget(state.targets, targetId);
-  const target = opened || state.targets.find(t => t.id === targetId);
-  // The shortcut cannot know my settings, so a place that is off now goes straight to the pass and is not logged.
-  if (opened && !stopsNow(target)) { flow = { target, code, opened: true, off: true, i: 0, steps: ['continued'] }; return; }
-  // Continuing is always allowed, so a missed pass never leads to a second stop.
-  if (opened && passMissed(state.events, code, target.allow)) { flow = { target, code, opened: true, missed: true, i: 0, steps: ['continued'] }; return; }
-  const found = target ? signs(state, target) : [];
-  // Logged as abandoned first. The answer updates it, so closing the page needs no handler.
-  const ev = { id: uid(), at: Date.now(), target: target?.name || '', code, outcome: 'abandoned', before: null, after: null, feeling: '', trigger: '', helped: '', lapse: null, note: '', truth: '', signs: found };
-  state.events.push(ev);
-  save();
-  const seen = state.events.length;
-  flow = {
-    target, ev, code, opened: !!opened, i: 0, reason: seen % (state.reasons.length || 1), task: seen % (state.tasks.length || 1),
-    steps: flowSteps(state, target, found),
-  };
-}
-const signText = e => (e.signs || []).map(k => SIGNS[k]).join(', ');
-const matchingPlan = () => {
-  const text = flow.ev.signs.includes('hour') && decided(state);
-  return text ? { text, tonight: true } : state.plans.find(p => planMatches(p, flow.ev.feeling, new Date()));
-};
-function next() {
-  const { ev, target } = flow, now = flow.steps[flow.i];
-  const sign = now === 'feeling' && target && feelingSign(state.events, ev.feeling) ? 'feeling' : now === 'want' && ev.want === WANTS[0] && 'again';
-  if (sign) {
-    if (!ev.signs.length) flow.steps = growFlow(state, target, flow.steps, flow.i, sign);
-    ev.signs.push(sign);
-    save();
-  }
-  flow.i++;
-  if (flow.steps[flow.i] === 'plan' && !matchingPlan()) flow.i++;
-  showStep();
-}
-function finish(outcome) {
-  flow.ev.outcome = outcome;
-  save();
-  flow.steps = [outcome];
-  flow.i = 0;
-  showStep();
-}
-// The sea starts as rough as the urge and settles a little with every step.
-const settle = () => (flow.ev.before ?? 4) / 10 * .7 * (1 - flow.i / flow.steps.length);
-
-// The buttons stay in one place, so a double tap would also press the next step.
-let shown = 0;
-root.addEventListener('click', e => { if (flow && Date.now() - shown < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
-function step(main, foot) {
-  shown = Date.now();
-  mount(flow.steps.length > 1 && h('div', { class: 'flow-top above', role: 'img', 'aria-label': `שלב ${flow.i + 1} מתוך ${flow.steps.length}` }, flow.steps.map((_, i) => h('i', { class: i <= flow.i && 'done' }))),
-    h('main', { class: 'flow-main' }, main), h('footer', { class: 'foot' }, foot));
-}
-const exits = (quiet, onquiet, cheer) => [btn('primary', 'אני יוצא', () => finish('left')),
-  cheer && h('p', { class: 'cheer', role: 'status' }, CHEERS[(state.events.length + flow.i) % CHEERS.length]), !!quiet && btn('quiet', quiet, onquiet)].filter(Boolean);
-// Skipping takes a wait and a second tap, but it always works.
-const skips = () => exits('דילוג', e => {
-  const b = e.currentTarget;
-  if (b.dataset.asked) return next();
-  b.dataset.asked = 1;
-  b.disabled = true;
-  b.textContent = 'לדלג בכל זאת';
-  root.querySelector('.cheer').textContent = 'לדלג זה בדיוק מה שהדחף רוצה.';
-  setTimeout(() => { b.disabled = false; }, 3000);
-}, true);
-
-const strength = v => v === 0 ? 'אין דחף' : v <= 3 ? 'קל' : v <= 6 ? 'מורגש' : v <= 8 ? 'חזק' : 'חזק מאוד';
-function rating(value, before, onpick) {
-  const big = h('b', { class: 'num' }), word = h('span', {});
-  const input = h('input', { type: 'range', min: 0, max: 10, step: 1, 'aria-label': 'עוצמת הדחף, 0 עד 10', oninput: () => set(Number(input.value), true) });
-  const grip = h('div', { class: 'grip', 'aria-hidden': 'true' }, icon('grip'));
-  const box = h('div', { class: 'rate above' }, input, h('div', { class: 'scale', 'aria-hidden': 'true' }, Array.from({ length: 11 }, () => h('i'))),
-    before != null && h('div', { class: 'was', '--at': `${before * 10}%` }, h('span', {}, `קודם ${before}`)), h('output', {}, big, word), grip);
-  function place(ms) {
-    const r = box.getBoundingClientRect(), v = input.value / 10;
-    Sea.set({ y: r.bottom - r.height * v, storm: v ** 1.4, sun: Math.max(0, .75 - v), r: 40 }, ms);
-  }
-  function set(v, picked) {
-    input.value = v;
-    input.setAttribute('aria-valuetext', `${v}, ${strength(v)}`);
-    big.textContent = v;
-    word.textContent = strength(v);
-    grip.style.setProperty('--at', `${v * 10}%`);
-    if (picked) { place(350); onpick(v); }
-  }
-  set(value);
-  const drag = e => {
-    const r = box.getBoundingClientRect();
-    set(Math.round(Math.min(1, Math.max(0, (r.bottom - e.clientY) / r.height)) * 10), true);
-  };
-  box.addEventListener('pointerdown', e => { box.setPointerCapture(e.pointerId); drag(e); });
-  box.addEventListener('pointermove', e => { if (box.hasPointerCapture(e.pointerId)) drag(e); });
-  const follow = () => place(0);
-  addEventListener('resize', follow);
-  addEventListener('scroll', follow, { passive: true });
-  cleanup = () => { removeEventListener('resize', follow); removeEventListener('scroll', follow); };
-  return { box, place };
-}
-
-// Picked once for each stop, so going on does not swap it.
-function truth() {
-  if (!flow.truth) { flow.truth = pickTruth(state.events, flow.ev, flow.target?.type); flow.ev.truth = flow.truth.id; save(); }
-  const { text, more, by } = flow.truth;
-  return [quote(text), h('p', { class: 'lead above' }, more), by && h('p', { class: 'small muted above', dir: 'ltr' }, by)];
-}
-const quote = text => h('h1', { class: `reason above${text.length > 90 ? ' long' : ''}`, tabindex: -1 }, text);
-const STEPS = {
-  breathe() {
-    const word = h('p', { class: 'breath above', role: 'status' }, 'לשאוף');
-    const rest = h('p', { class: 'lead num above', 'aria-hidden': 'true' }, '\u00a0');
-    step([h('h1', { class: 'lead above', tabindex: -1 }, flow.target ? `רגע לפני ${flow.target.name}` : 'טוב שעצרתי'),
-      flow.ev.signs.length > 0 && h('p', { class: 'above' }, `סימנים עכשיו: ${signText(flow.ev)}`), word, rest], exits('', null, true));
-    root.querySelector('.flow-main').classList.add('still');
-    // At its highest the sun reaches 2.25 radiuses above the sea, so this keeps it clear of the words.
-    const size = () => {
-      const y = Math.min(innerHeight * .66, footY()), big = Math.max(8, Math.min(innerWidth * .28, (y - 46 - rest.getBoundingClientRect().bottom) / 2.25));
-      return { y, big, r: big * .8 };
-    };
-    const { y, r } = size();
-    Sea.set({ y, storm: .12, sun: .1, r, x: 1 }, 0);
-    // Longer when it is harder, because the wait is one of the parts that work.
-    const began = Date.now(), total = state.breath * (flow.ev.signs.some(s => s === 'hour' || s === 'repeat') ? 2 : 1);
-    let phase = '';
-    const tick = () => {
-      const t = (Date.now() - began) / 1000;
-      if (t >= total) return next();
-      const now = t % 10 < 4 ? 'in' : 'out';
-      if (now !== phase) {
-        phase = now;
-        word.textContent = now === 'in' ? 'לשאוף' : 'לנשוף';
-        const { y, r, big } = size();
-        if (!calm.matches) Sea.set(now === 'in' ? { y: y - 26, sun: .85, storm: .12, r: big, x: 1 } : { y, sun: .1, storm: 0, r, x: 1 }, now === 'in' ? 4000 : 6000, 'breath');
-      }
-      rest.textContent = `עוד ${Math.ceil(total - t)} שניות`;
-    };
-    requestAnimationFrame(tick);
-    const id = setInterval(tick, 100), turn = () => { phase = ''; };
-    addEventListener('resize', turn);
-    cleanup = () => { clearInterval(id); removeEventListener('resize', turn); };
-  },
-  urge() {
-    const r = rating(flow.ev.before ?? 5, null, v => { flow.ev.before = v; save(); root.querySelector('.foot').replaceChildren(...exits('הלאה', next, true)); });
-    // The feeling is known here only when it has just made a short stop longer.
-    const grew = flow.ev.signs.includes('feeling') ? 'ההרגשה הזאת חזרה לפני מעידות, אז נשארים עוד רגע. ' : flow.ev.signs.includes('again') && 'כבר מחקתי את זה פעם, אז נשארים עוד רגע. ';
-    step([title('כמה חזק הדחף?'), h('p', { class: 'lead above' }, grew, 'להזיז את הים לגובה המתאים.'), r.box], flow.ev.before == null ? skips() : exits('הלאה', next, true));
-    r.place(1100);
-  },
-  want() { choice('מה באתי להוריד?', WANTS, 'want'); },
-  feeling() { choice('מה ההרגשה עכשיו?', FEELINGS, 'feeling', true); },
-  trigger() { choice('מה קרה רגע לפני?', TRIGGERS, 'trigger'); },
-  plan() {
-    const p = matchingPlan();
-    step([h('p', { class: 'lead above' }, p.tonight ? 'מה שהחלטתי להלילה' : 'התוכנית שכתבתי לרגע כזה'), quote(p.text)], exits('הלאה', next));
-    scenery();
-  },
-  truth() {
-    step(truth(), exits('הלאה', next));
-    scenery();
-  },
-  reason() {
-    const r = state.reasons[flow.reason % state.reasons.length];
-    step([r.photo && h('img', { class: 'reason-photo above', src: r.photo, alt: r.text ? '' : 'התמונה שבחרתי' }),
-      h('p', { class: 'lead above' }, 'למה זה חשוב לי'), quote(r.text),
-      state.reasons.length > 1 && h('p', { class: 'above' }, btn('link', 'סיבה אחרת', () => { flow.reason++; showStep(); }))], exits('הלאה', next));
-    scenery();
-  },
-  task() {
-    const t = state.tasks[flow.task % state.tasks.length];
-    const call = contactLink(state.contact);
-    step([h('p', { class: 'lead above' }, 'משהו קטן לעשות עכשיו'), title(t.text),
-      h('div', { class: 'float-area' }, h('button', { class: 'buoy', type: 'button', onclick: () => runTask(t) }, h('span', { class: 'disc' }, 'להתחיל', h('small', {}, mins(t.min))))),
-      h('div', { class: 'pills above' }, state.tasks.length > 1 && btn('plain', 'משהו אחר', () => { flow.task++; showStep(); }), call && link('plain', `לדבר עם ${state.contact.name || 'מישהו'}`, call))], skips());
-    sea(() => ({ y: top$('.buoy').top + top$('.buoy').height * .66, storm: settle(), sun: .3, r: 40 }));
-  },
-  decide() {
-    const { ev } = flow;
-    if (ev.before == null) {
-      step(flow.truth ? [title('מה עכשיו?'), h('p', { class: 'lead above' }, 'שתי האפשרויות פתוחות.')] : truth(), exits('להמשיך בכל זאת', () => finish('continued')));
-      return scenery();
-    }
-    const change = h('p', { class: 'lead above', role: 'status' });
-    const tell = v => {
-      const d = ev.before - v;
-      change.textContent = d > 0 ? `ירד ב-${d} מאז שעצרתי.` : d < 0 ? 'התחזק קצת. זה קורה, וזה עובר.' : 'נשאר אותו דבר.';
-    };
-    const r = rating(ev.after ?? ev.before, ev.before, v => { ev.after = v; save(); tell(v); });
-    ev.after == null ? change.textContent = 'להזיז שוב את הים.' : tell(ev.after);
-    step([title('ועכשיו, כמה חזק?'), change, r.box], exits('להמשיך בכל זאת', () => finish('continued')));
-    r.place(1100);
-  },
-  left() {
-    const n = state.events.filter(avoided).length;
-    step([h('h1', { class: 'breath above', tabindex: -1 }, 'יצאתי'), h('p', { class: 'lead above' }, n === 1 ? 'זו הפעם הראשונה שבחרתי לצאת.' : `בחרתי לצאת ${times(n)} עד היום.`),
-      flow.ev.signs.includes('hour') && h('p', { class: 'lead above' }, 'הצעד הבא: הטלפון לטעינה, מחוץ לחדר.')], btn('primary', 'סיום', () => go('home')));
-    root.append(sheet([group('חשוב לדעת', h('ul', { class: 'rows' }, plainTruths.map(t => h('li', {}, h('b', {}, t.text)))))]));
-    root.querySelector('.flow-main').classList.add('still');
-    sea(() => ({ y: innerHeight * .68, storm: 0, sun: 1, r: Math.min(innerWidth * .26, innerHeight * .13), x: 1 }), 3200, 'breath');
-  },
-  continued() {
-    step([h('h1', { class: 'breath above', tabindex: -1 }, flow.off || flow.missed ? 'בלי עצירה' : 'ממשיכים'), h('p', { class: 'lead above' }, flow.off ? 'לפי ההגדרות שלי, עכשיו לא עוצרים כאן.' : flow.missed ? 'כבר בחרתי להמשיך, אבל האייפון לא קלט את זה. אם זה חוזר שוב, מוחקים את pause-stop באפליקציה קיצורים והכול נפתח כרגיל.' : flow.target ? `לא תהיה כאן עצירה נוספת במשך ${mins(flow.target.allow)}.` : 'אפשר לחזור לכאן בכל רגע.')],
-      flow.opened ? link('primary', `לפתוח ל${flow.target.allow === 1 ? '' : '-'}${mins(flow.target.allow)}`, passLink(flow.target, flow.code)) : btn('primary', 'סיום', () => go('home')));
-    sea(() => ({ y: innerHeight * .66, storm: .1, sun: .5, r: Math.min(innerWidth * .19, 84) }), 1800);
-  },
-};
-const scenery = () => sea(() => ({ y: Math.min(footY(), innerHeight * .74), storm: settle(), sun: .35 + .4 * flow.i / flow.steps.length, r: 44 }));
-
-function choice(q, options, key, glyphs) {
-  step([title(q), h('div', { class: 'choices above' }, options.map(o => h('button', { type: 'button', class: glyphs ? 'plain glyph' : 'plain', onclick: () => { flow.ev[key] = o; save(); next(); } }, glyphs && draw(GLYPHS[o], 48), o)))], skips());
-  sea(() => ({ y: footY(), storm: settle(), sun: .3, r: 40 }));
-}
-
-function runTask(t) {
-  reset();
-  const end = Date.now() + t.min * 60000;
-  const time = h('span', { class: 'time num', role: 'timer' });
-  step([h('p', { class: 'lead above' }, 'יש זמן'), title(t.text), h('div', { class: 'float-area' }, h('div', { class: 'buoy' }, h('span', { class: 'disc' }, time)))], exits('סיימתי', next, true));
-  // The button floats down with the water while the time runs out.
-  const buoy = root.querySelector('.buoy'), area = top$('.float-area');
-  const high = area.top + buoy.offsetHeight * .66, low = Math.max(high, area.bottom - buoy.offsetHeight * .34);
-  buoy.dataset.y = high;
-  Sea.set({ y: high, storm: settle(), sun: .3, r: 40 }, 500);
-  const drain = setTimeout(() => Sea.set({ y: low, storm: 0, sun: .9, r: 40 }, Math.max(0, end - Date.now()), 'linear'), 550);
-  const tick = () => {
-    const s = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-    time.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    if (!s) { clearInterval(id); root.querySelector('h1').textContent = 'הזמן עבר'; root.querySelector('.foot .quiet').textContent = 'הלאה'; }
-  };
-  const id = setInterval(tick, 250);
-  tick();
-  cleanup = () => { clearInterval(id); clearTimeout(drain); };
-}
-
+// The pages and the routing. Loaded last, because it starts the app.
 // ---------- Home ----------
 const legend = (solid = 'יצאתי', hollow = 'המשכתי או נסגר') => h('div', { class: 'legend small' }, h('span', {}, h('i', { class: 'dot' }), solid), h('span', {}, h('i', { class: 'dot other' }), hollow));
 
@@ -397,7 +26,18 @@ function prepare() {
 function nightCard() {
   const now = decided(state), set = text => { state.tonight = { at: Date.now(), text }; save(); render(); };
   if (now) return group('ההחלטה להלילה', h('p', { class: 'plan-then' }, now), h('div', {}, btn('link', 'לשנות', () => set(''))));
-  return group('מה ההחלטה להלילה?', h('p', { class: 'muted small' }, inHours(state.risk.from, state.risk.to, new Date()) ? 'זה יופיע בכל עצירה עד הבוקר.' : `מחליטים עכשיו, לא אחרי ${state.risk.from}. זה יופיע בעצירה.`), h('div', { class: 'pair' }, NIGHTS.map(o => btn('plain', o, () => set(o)))));
+  const half = new Date().getDate() % 2 * 4;
+  return group('מה ההחלטה להלילה?', h('p', { class: 'muted small' }, inHours(state.risk.from, state.risk.to, new Date()) ? 'זה יופיע בכל עצירה עד הבוקר.' : `מחליטים עכשיו, לא אחרי ${state.risk.from}. זה יופיע בעצירה.`), choices(NIGHTS.slice(half, half + 4), set),
+    h('form', { class: 'line', onsubmit: e => set(values(e).text.trim()) }, h('input', { name: 'text', required: true, maxlength: 120, placeholder: 'או במילים שלי', 'aria-label': 'החלטה אחרת', autocomplete: 'off' }), h('button', { class: 'plain' }, 'לשמור')));
+}
+
+function dailyCard() {
+  const d = state.daily, done = startOfDay(d.at) === startOfDay(Date.now());
+  // The next one comes on a new day, and only after this one was done.
+  if (d.at && !done) { d.i++; d.at = 0; }
+  const set = more => { Object.assign(state.daily, more); save(); render(); };
+  return group('צעד קטן להיום', h('p', { class: 'plan-then' }, SMALL[d.i % SMALL.length]), done ? h('p', { class: 'check-line' }, icon('check'), 'נעשה. מחר יחכה צעד אחר.')
+    : h('div', { class: 'pair' }, btn('plain', 'עשיתי', () => set({ at: Date.now() })), btn('quiet', 'צעד אחר', () => set({ i: d.i + 1 }))));
 }
 
 // ---------- Writing down ----------
@@ -407,7 +47,7 @@ function log(kind) {
   page(lapse ? 'לרשום מעידה' : 'לרשום דחף שעבר', lapse ? 'בלי ציון ובלי נזיפה. רק מה שיעזור לזהות את הפעם הבאה.' : 'גם מה שלא קרה נספר.', [
     card(h('form', { class: 'stack', onsubmit: e => {
       const v = values(e), at = Math.min(Date.now(), new Date(v.at).getTime() || Date.now());
-      state.events.push({ id: uid(), at, target: '', code: '', outcome: 'noted', before: null, after: null, feeling: v.feeling, trigger: v.trigger, want: '', helped: '', lapse, note: v.note.trim(), truth: '', signs: [] });
+      state.events.push(newEvent({ at, outcome: 'noted', feeling: v.feeling, trigger: v.trigger, lapse, note: v.note.trim() }));
       state.events.sort((a, b) => a.at - b.at);
       save();
       go(lapse ? 'after' : 'insights');
@@ -417,13 +57,24 @@ function log(kind) {
   ], { back: '#home', tab: 'home' });
 }
 
+// One tap turns a moment that went wrong, or that keeps coming back, into a plan for the next time.
+const planWhen = p => [p.from && p.to && `השעה בין ${p.from} ל-${p.to}`, p.feeling && `ההרגשה היא ${p.feeling}`].filter(Boolean).join(' ו');
+function addPlan(p) { state.plans.push({ id: uid(), ...p }); save(); render(); toast('התוכנית נשמרה.'); }
+function planFor(heading, p) {
+  const saved = state.plans.find(x => x.from === p.from && x.feeling === p.feeling);
+  return group(heading, h('p', { class: 'plan-if' }, `אם ${planWhen(p)}, אז:`), saved ? h('p', { class: 'plan-then' }, saved.text) : choices([...(THENS[p.feeling] || []), ...THENS['']].slice(0, 3), text => addPlan({ ...p, text })),
+    h('div', {}, link('link', saved ? 'לכל התוכניות' : 'לכתוב במילים שלי', '#plans')));
+}
+
 // The hour after a lapse decides more than the lapse itself.
 function after() {
-  const call = contactLink(state.contact);
+  const call = contactLink(state.contact), e = state.events.findLast(x => x.lapse);
   page('נרשם. כאן זה נגמר.', '', [
     card(h('p', { class: 'plan-then' }, 'המשפט הבא יהיה "כבר נפלתי, אז לא משנה". הוא לא נכון.'), h('p', {}, 'מעידה אחת היא אירוע. מה שקורה בשעה הקרובה הוא החלטה, והיא עוד פתוחה.')),
-    group('עכשיו', h('ol', { class: 'signs' }, ['לסגור את מה שפתוח ולהניח את הטלפון', 'לקום, לשתות מים, לעבור חדר', 'לכתוב מה עושים בפעם הבאה באותו מצב'].map(x => h('li', {}, x))),
-      h('div', { class: 'pair' }, link('plain', 'לכתוב תוכנית', '#plans'), call && link('plain', `לדבר עם ${state.contact.name || 'מישהו'}`, call))),
+    group('עכשיו', h('ol', { class: 'signs' }, ['לסגור את מה שפתוח ולהניח את הטלפון', 'לקום, לשתות מים, לעבור חדר'].map(x => h('li', {}, x))),
+      call && link('plain', `לדבר עם ${state.contact.name || 'מישהו'}`, call)),
+    e && !e.felt && group('איך אני מרגיש עכשיו?', h('p', { class: 'muted small' }, 'ביושר. התשובה תחזור אליי בדחף הבא.'), choices(AFTERS, felt => { e.felt = felt; save(); render(); })),
+    e && planFor('בפעם הבאה', { ...hoursAround(new Date(e.at).getHours()), feeling: e.feeling }),
     link('primary', 'סיום', '#home'),
   ], { tab: 'home' });
 }
@@ -434,6 +85,7 @@ function know() {
   page('חשוב לדעת', 'רוב המחקרים נעשו על עישון, אלכוהול ושימוש בטלפון. הם לא מבטיחים מה יעבוד אצלי.', [
     plainTruths.map(t => item(t.text, t.more, t.by, t.url)),
     item('למה לרשום', 'ב-138 מחקרים, מי שעקב אחרי ההתקדמות שלו הגיע ליעד יותר ממי שלא עקב.', 'Harkin et al., 2016', 'https://doi.org/10.1037/bul0000025'),
+    item('למה לכתוב תוכנית מראש', 'ב-94 מחקרים, מי שקבע מראש מתי ומה יעשה הגיע ליעד יותר ממי שרק התכוון.', 'Gollwitzer & Sheeran, 2006', 'https://doi.org/10.1016/S0065-2601(06)38002-1'),
     item('למה קשוח, אבל בלי נזיפות', 'סקירה של ארבעה עשורים לא מצאה ניסוי שבו עימות עזר בגמילה. בושה דווקא נקשרה לחזרה לשתייה. לכן הקשיחות כאן היא נגד התירוצים, לא נגדי.', 'White & Miller, 2007. Randles & Tracy, 2013', 'https://www.chestnut.org/Resources/849ce299-9728-4e63-9c0a-68012b87e745/2007-Confrontation-in-Addiction-Treatment.pdf'),
   ], { back: '#setup' });
 }
@@ -442,7 +94,8 @@ function home() {
   const left = state.events.filter(avoided).length;
   const today = stops(state.events).filter(e => startOfDay(e.at) === startOfDay(Date.now()));
   const todayLeft = today.filter(e => e.outcome === 'left').length;
-  const ask = state.events.findLast(e => !avoided(e) && !e.helped && e.lapse !== false && Date.now() - e.at < 2 * DAY);
+  // Only the newest one is asked about, so an evening with many stops does not end in a questionnaire.
+  const last = state.events.findLast(e => !avoided(e)), ask = last && !last.helped && last.lapse !== false && Date.now() - last.at < 2 * DAY && last;
   const answer = text => { ask.helped = text; save(); render(); };
   const body = [
     // The installed app and the browser do not share data, and shortcuts open the browser.
@@ -450,10 +103,11 @@ function home() {
     ask?.lapse === null && card(h('h2', {}, 'איך זה נגמר?'), h('p', { class: 'muted small' }, stopLine(ask)),
       h('div', { class: 'pair' }, btn('plain', 'הייתה מעידה', () => { ask.lapse = true; save(); go('after'); }), btn('plain', 'לא הייתה', () => { ask.lapse = false; save(); render(); })),
       h('div', {}, btn('link', 'לא עכשיו', () => answer('-')))),
-    eveningNow(state.risk) && nightCard(),
     ask?.lapse && card(h('h2', {}, 'מה היה עוזר בפעם הקודמת?'), h('p', { class: 'muted small' }, stopLine(ask)),
-      h('div', { class: 'pair' }, ['עוד קצת זמן', 'מישהו לדבר איתו', 'משימה אחרת', 'כלום, זה בסדר'].map(o => btn('plain', o, () => answer(o)))),
+      choices(['עוד קצת זמן', 'מישהו לדבר איתו', 'משימה אחרת', 'כלום, זה בסדר'], answer),
       h('div', {}, btn('link', 'לא עכשיו', () => answer('-')))),
+    eveningNow(state.risk) && nightCard(),
+    dailyCard(),
     group('לרשום', h('div', { class: 'pair' }, link('plain', 'הייתה מעידה', '#log/lapse'), link('plain', 'דחף שעבר', '#log/passed'))),
     stops(state.events).length > 0 && weekCard(),
     full && card(h('p', {}, 'הדפדפן לא מאפשר לשמור כרגע. מה שנעשה עכשיו לא יישמר.')),
@@ -463,10 +117,10 @@ function home() {
   ];
   mount(h('main', { class: 'home-scene' },
     h('h1', { class: 'above', tabindex: -1 }, left ? [h('span', { class: 'total num' }, String(left)), left === 1 ? 'פעם שבחרתי לצאת' : 'פעמים שבחרתי לצאת'] : 'כאן עוצרים לרגע'),
-    h('button', { class: 'buoy', type: 'button', onclick: () => begin('now') }, h('span', { class: 'disc' }, 'יש לי', h('br'), 'דחף עכשיו')),
+    orb('button', { type: 'button', onclick: () => begin('now') }, h('b', {}, 'יש לי דחף עכשיו')),
     h('p', { class: 'today above' }, today.length ? `היום עצרתי ${times(today.length)}, ${todayLeft ? `ויצאתי ${times(todayLeft)}` : 'ועוד לא יצאתי'}` : 'היום עוד לא הייתה עצירה')),
   sheet(body), tabBar('home'));
-  sea(() => ({ y: top$('.buoy').top + scrollY + top$('.buoy').height * .66, storm: .06, sun: .8, r: 38 }));
+  sea(() => onOrb());
 }
 
 // ---------- Insights ----------
@@ -537,6 +191,7 @@ function changeChart(before, after) {
 
 function insightsPage() {
   const s = insights(state.events);
+  const names = Object.fromEntries([...DRILLS, ...state.tasks].map(d => [d.id, d.text])), moment = pattern(state.events);
   const outcomes = { left: 'יצאתי', continued: 'המשכתי', abandoned: 'נסגר באמצע' };
   const recent = state.events.slice(-12).reverse();
   const list = recent.length > 0 && group('רישום אחרון', h('p', { class: 'muted small' }, 'רק אני מחליט אם משהו היה מעידה.'),
@@ -545,7 +200,8 @@ function insightsPage() {
   if (!s.enough) return page('עוד מוקדם לראות דפוס', `אחרי ${MIN_EVENTS} עצירות יופיעו כאן השעות וההרגשות שחוזרות.`, [recordCards(), card(h('h2', {}, `${s.total} מתוך ${MIN_EVENTS}`),
     h('div', { class: 'ten', 'aria-hidden': 'true' }, Array.from({ length: MIN_EVENTS }, (_, i) => h('i', { class: i < s.total ? 'dot' : 'dot other' })))), list], { tab: 'insights' });
   page(`ב-${s.share}% מהעצירות בחרתי לצאת`, '', [
-    recordCards(),
+    recordCards(), moment && planFor('הרגע שחוזר הכי הרבה', moment),
+    rankChart('מה מוריד לי את הדחף, בנקודות', helps(state.events).filter(([id]) => names[id]).map(([id, fall]) => [names[id], fall])),
     s.before != null && changeChart(s.before, s.after), daysChart(s.days), hoursChart(s.hours),
     rankChart('מה הרגשתי', s.feelings), rankChart('מה קרה רגע לפני', s.triggers), list], { tab: 'insights' });
 }
@@ -553,7 +209,7 @@ function insightsPage() {
 // ---------- Forms ----------
 const field = (label, control) => h('label', { class: 'field' }, h('span', {}, label), control);
 const options = (list, value) => list.map(([v, t]) => { const o = h('option', { value: v }, t); o.selected = v === value; return o; });
-const removeBtn = (list, item, name) => h('button', { class: 'link', type: 'button', 'aria-label': `להסיר: ${name}`, onclick: () => { state[list] = state[list].filter(x => x.id !== item.id); save(); render(); } }, 'להסיר');
+const removeBtn = (list, item, name) => h('button', { class: 'link', type: 'button', 'aria-label': `להסיר: ${name}`, onclick: () => remove(list, item) }, 'להסיר');
 const values = e => { e.preventDefault(); return Object.fromEntries(new FormData(e.target)); };
 const adder = (label, open, form) => h('details', { open }, h('summary', { class: 'plain' }, label), h('div', { class: 'card' }, h('h2', {}, label), form));
 const toggle = (label, get, set) => h('li', {}, h('label', { class: 'check' }, h('span', {}, label), h('input', { type: 'checkbox', role: 'switch', class: 'switch', checked: get, onchange: e => { set(e.target.checked); save(); } })));
@@ -565,17 +221,17 @@ function addTarget(type, name) {
 }
 
 function plans() {
-  const say = p => [p.from && p.to && `השעה בין ${p.from} ל-${p.to}`, p.feeling && `ההרגשה היא ${p.feeling}`].filter(Boolean).join(' ו');
+  const ready = Object.entries(THENS).filter(([feeling, [text]]) => feeling && !state.plans.some(p => p.text === text));
   page('תוכניות', 'מה אעשה ברגע מסוים, כתוב מראש. זה יופיע בעצירה המתאימה.', [
-    state.plans.map(p => card(h('p', { class: 'plan-if' }, say(p) ? `אם ${say(p)}` : 'בכל עצירה'), h('p', { class: 'plan-then' }, p.text), h('div', {}, removeBtn('plans', p, p.text)))),
+    state.plans.map(p => card(h('p', { class: 'plan-if' }, planWhen(p) ? `אם ${planWhen(p)}` : 'בכל עצירה'), h('p', { class: 'plan-then' }, p.text), h('div', {}, removeBtn('plans', p, p.text)))),
     adder('תוכנית חדשה', !state.plans.length, h('form', { class: 'stack', onsubmit: e => {
       const v = values(e);
       if (!v.text.trim()) return;
-      state.plans.push({ id: uid(), from: v.from, to: v.to, feeling: v.feeling, text: v.text.trim() });
-      save(); render();
+      addPlan({ from: v.from, to: v.to, feeling: v.feeling, text: v.text.trim() });
     } }, h('div', { class: 'pair' }, field('אם השעה אחרי', h('input', { type: 'time', name: 'from' })), field('ולפני', h('input', { type: 'time', name: 'to' }))),
       field('וההרגשה היא', h('select', { name: 'feeling' }, options([['', 'לא משנה'], ...FEELINGS.map(f => [f, f])], ''))),
       field('אז אני', h('textarea', { name: 'text', rows: 3, required: true, maxlength: 500 })), h('button', { class: 'primary' }, 'לשמור'))),
+    ready.length > 0 && group('תוכניות מוכנות', h('ul', { class: 'rows' }, ready.map(([feeling, [text]]) => h('li', {}, h('span', { class: 'text' }, h('b', {}, text), h('span', { class: 'muted small' }, `אם ההרגשה היא ${feeling}`)), btn('link', 'להוסיף', () => addPlan({ from: '', to: '', feeling, text })))))),
   ], { tab: 'plans' });
 }
 
@@ -612,10 +268,10 @@ function targetPage(id) {
     card(h('ul', { class: 'rows' }, toggle('לעצור אותי כאן', t.enabled, v => { t.enabled = v; }))),
     group('באילו שעות', h('p', { class: 'muted small' }, 'בלי שעות, העצירה פעילה כל היום. אפשר גם לעבור את חצות.'),
       hours(t, 'משעה', 'עד שעה')),
-    group('מה יופיע', h('p', { class: 'muted small' }, 'הסיבה והמשימה מופיעות רק כשיש סימן נוסף, למשל שעה קשה.'), h('ul', { class: 'rows' }, toggle('שאלות קצרות', t.steps.checkin, v => { t.steps.checkin = v; }), toggle('סיבה שלי', t.steps.reason, v => { t.steps.reason = v; }), toggle('משימה קצרה', t.steps.task, v => { t.steps.task = v; }))),
+    group('מה יופיע', h('p', { class: 'muted small' }, 'הסיבה והתרגיל מופיעים רק כשיש סימן נוסף, למשל שעה קשה.'), h('ul', { class: 'rows' }, toggle('שאלות קצרות', t.steps.checkin, v => { t.steps.checkin = v; }), toggle('סיבה שלי', t.steps.reason, v => { t.steps.reason = v; }), toggle('תרגיל או משימה', t.steps.task, v => { t.steps.task = v; }))),
     group('אם המשכתי', field('לא לעצור שוב במשך', h('select', { onchange: e => { t.allow = Number(e.target.value); save(); } }, options([...new Set([2, 5, 10, 15, 30, t.allow])].sort((a, b) => a - b).map(n => [n, mins(n)]), t.allow)))),
     btn('primary', 'לנסות את העצירה', () => begin(t.id)),
-    h('div', {}, btn('link', 'להסיר מהרשימה', () => { state.targets = state.targets.filter(x => x.id !== t.id); save(); go('setup'); })),
+    h('div', {}, btn('link', 'להסיר מהרשימה', () => remove('targets', t, () => go('setup')))),
   ], { back: '#setup' });
 }
 
@@ -629,6 +285,7 @@ async function shrink(file) {
 
 function reasons() {
   const msg = h('p', { role: 'status' });
+  const ready = REASONS.filter(text => !state.reasons.some(r => r.text === text));
   page('הסיבות שלי', 'משפט או תמונה שיזכירו לי למה עצרתי.', [
     state.reasons.map(r => card(h('div', { class: 'row' }, r.photo && h('img', { class: 'thumb', src: r.photo, alt: '' }), h('p', { class: 'plan-then text' }, r.text || 'תמונה')), h('div', {}, removeBtn('reasons', r, r.text || 'תמונה')))),
     adder('כרטיס חדש', !state.reasons.length, h('form', { class: 'stack', onsubmit: async e => {
@@ -640,6 +297,7 @@ function reasons() {
       if (!save()) { state.reasons.pop(); msg.textContent = 'אין מספיק מקום לתמונה הזאת.'; return; }
       render();
     } }, field('משפט שלי', h('textarea', { name: 'text', rows: 3, maxlength: 500 })), field('תמונה', h('input', { type: 'file', name: 'photo', accept: 'image/*' })), msg, h('button', { class: 'primary' }, 'לשמור'))),
+    ready.length > 0 && group('משפטים מוכנים', choices(ready, text => { state.reasons.push({ id: uid(), text, photo: '' }); save(); render(); })),
   ], { back: '#setup' });
 }
 
@@ -701,12 +359,12 @@ function reset() {
   cleanup = () => {};
   fit = null;
 }
-function showStep() {
-  reset();
-  STEPS[flow.steps[flow.i]]();
-}
+let shownHash = null;
 function render() {
+  // A change on the same page keeps its place.
+  const y = shownHash === location.hash ? scrollY : 0;
   let [name, arg = '', code = ''] = location.hash.slice(1).split('/');
+  shownHash = location.hash;
   try { arg = decodeURIComponent(arg); } catch { arg = ''; }
   if (name === 'flow') {
     startFlow(arg, /^[\w-]{1,64}$/.test(code) ? code : '');
@@ -719,6 +377,7 @@ function render() {
   const show = Object.hasOwn(ROUTES, name) ? ROUTES[name] : home;
   if (stale && show === home) return location.reload();
   show(arg);
+  scrollTo(0, y);
 }
 addEventListener('hashchange', render);
 night.addEventListener('change', applyTheme);

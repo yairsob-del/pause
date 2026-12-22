@@ -1,6 +1,6 @@
 // Offline copy of the whole app. Raise VERSION with every release, or phones keep the old files.
-const VERSION = 'pause-16';
-const FILES = ['./', 'style.css', 'logic.js', 'sea.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const VERSION = 'pause-17';
+const FILES = ['./', 'style.css', 'rubik-hebrew.woff2', 'rubik-latin.woff2', 'content.js', 'logic.js', 'sea.js', 'ui.js', 'flow.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(VERSION);
