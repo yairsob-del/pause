@@ -50,7 +50,7 @@ button, summary { cursor: pointer; }
 .primary { inline-size: 100%; min-block-size: 4rem; padding: .75rem 1.25rem; border-radius: 1.25rem; background: var(--ink); color: var(--on-ink); font-size: 1.25rem; font-weight: 700; }
 .plain { inline-size: 100%; min-block-size: 3.25rem; padding: .75rem 1rem; border-radius: 1rem; background: var(--fill); font-weight: 600; }
 .quiet { inline-size: 100%; min-block-size: 3rem; font-weight: 600; }
-.quiet:empty { visibility: hidden; }
+.quiet:disabled { opacity: .5; }
 .link { padding: 0; font-weight: 600; text-decoration: underline; text-underline-offset: .25em; text-decoration-thickness: 1.5px; text-align: start; }
 .stack { display: grid; gap: .75rem; }
 
@@ -61,6 +61,7 @@ button, summary { cursor: pointer; }
 .flow-main { flex: 1; display: flex; flex-direction: column; gap: .5rem; padding-block: 2rem 1.75rem; }
 .flow-main > .above { animation: arrive .5s cubic-bezier(.22, 1, .36, 1) backwards; }
 .flow-main.still { text-align: center; }
+.cheer { padding-block: .375rem 0; text-align: center; text-wrap: balance; }
 /* Leaves the top of the sheet in view below the button. */
 .flow-main:has(~ .sheet) { min-block-size: calc(100svh - 11rem); }
 .sheet > div > * { animation: arrive .45s cubic-bezier(.22, 1, .36, 1) backwards; }
@@ -78,7 +79,7 @@ button, summary { cursor: pointer; }
 
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); gap: .75rem; margin-block-start: 1.5rem; }
 .choices .plain { min-block-size: 4.25rem; background: var(--card); box-shadow: var(--lift); font-size: 1.125rem; }
-.choices .glyph { flex-direction: column; gap: .625rem; min-block-size: 6.25rem; }
+.choices .glyph { flex-direction: column; gap: .5rem; min-block-size: 5.25rem; padding-block: .5rem; }
 .glyph svg { inline-size: 3.5rem; block-size: 1.75rem; color: var(--accent); stroke-width: 2.5; }
 
 .rate { position: relative; flex: 1; min-block-size: 15rem; margin-block: 1.25rem .5rem; touch-action: none; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
@@ -208,7 +209,6 @@ details[open] > summary { display: none; }
   .flow-main { padding-block: .75rem; gap: .25rem; }
   .breath { font-size: 3rem; }
   .foot { grid-auto-flow: column; grid-auto-columns: 1fr; align-items: center; gap: .75rem; }
-  .foot .quiet:empty { display: none; }
   .foot .primary { min-block-size: 3rem; }
 }
 

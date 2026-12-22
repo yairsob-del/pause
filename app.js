@@ -191,7 +191,18 @@ function step(main, foot) {
   mount(flow.steps.length > 1 && h('div', { class: 'flow-top above', role: 'img', 'aria-label': `שלב ${flow.i + 1} מתוך ${flow.steps.length}` }, flow.steps.map((_, i) => h('i', { class: i <= flow.i && 'done' }))),
     h('main', { class: 'flow-main' }, main), h('footer', { class: 'foot' }, foot));
 }
-const exits = (quiet, onquiet) => [btn('primary', 'אני יוצא', () => finish('left')), quiet ? btn('quiet', quiet, onquiet) : h('span', { class: 'quiet' })];
+const exits = (quiet, onquiet, cheer) => [btn('primary', 'אני יוצא', () => finish('left')),
+  cheer && h('p', { class: 'cheer', role: 'status' }, CHEERS[(state.events.length + flow.i) % CHEERS.length]), !!quiet && btn('quiet', quiet, onquiet)].filter(Boolean);
+// Skipping takes a wait and a second tap, but it always works.
+const skips = () => exits('דילוג', e => {
+  const b = e.currentTarget;
+  if (b.dataset.asked) return next();
+  b.dataset.asked = 1;
+  b.disabled = true;
+  b.textContent = 'לדלג בכל זאת';
+  root.querySelector('.cheer').textContent = 'לדלג זה בדיוק מה שהדחף רוצה.';
+  setTimeout(() => { b.disabled = false; }, 3000);
+}, true);
 
 const strength = v => v === 0 ? 'אין דחף' : v <= 3 ? 'קל' : v <= 6 ? 'מורגש' : v <= 8 ? 'חזק' : 'חזק מאוד';
 function rating(value, before, onpick) {
@@ -238,7 +249,7 @@ const STEPS = {
     const word = h('p', { class: 'breath above', role: 'status' }, 'לשאוף');
     const rest = h('p', { class: 'lead num above', 'aria-hidden': 'true' }, '\u00a0');
     step([h('h1', { class: 'lead above', tabindex: -1 }, flow.target ? `רגע לפני ${flow.target.name}` : 'טוב שעצרתי'),
-      flow.ev.signs.length > 0 && h('p', { class: 'above' }, `סימנים עכשיו: ${signText(flow.ev)}`), word, rest], exits());
+      flow.ev.signs.length > 0 && h('p', { class: 'above' }, `סימנים עכשיו: ${signText(flow.ev)}`), word, rest], exits('', null, true));
     root.querySelector('.flow-main').classList.add('still');
     // At its highest the sun reaches 2.25 radiuses above the sea, so this keeps it clear of the words.
     const size = () => {
@@ -268,10 +279,10 @@ const STEPS = {
     cleanup = () => { clearInterval(id); removeEventListener('resize', turn); };
   },
   urge() {
-    const r = rating(flow.ev.before ?? 5, null, v => { flow.ev.before = v; save(); root.querySelector('.foot .quiet').textContent = 'הלאה'; });
+    const r = rating(flow.ev.before ?? 5, null, v => { flow.ev.before = v; save(); root.querySelector('.foot').replaceChildren(...exits('הלאה', next, true)); });
     // The feeling is known here only when it has just made a short stop longer.
     const grew = flow.ev.signs.includes('feeling') ? 'ההרגשה הזאת חזרה לפני מעידות, אז נשארים עוד רגע. ' : flow.ev.signs.includes('again') && 'כבר מחקתי את זה פעם, אז נשארים עוד רגע. ';
-    step([title('כמה חזק הדחף?'), h('p', { class: 'lead above' }, grew, 'להזיז את הים לגובה המתאים.'), r.box], exits(flow.ev.before == null ? 'דילוג' : 'הלאה', next));
+    step([title('כמה חזק הדחף?'), h('p', { class: 'lead above' }, grew, 'להזיז את הים לגובה המתאים.'), r.box], flow.ev.before == null ? skips() : exits('הלאה', next, true));
     r.place(1100);
   },
   want() { choice('מה באתי להוריד?', WANTS, 'want'); },
@@ -298,7 +309,7 @@ const STEPS = {
     const call = contactLink(state.contact);
     step([h('p', { class: 'lead above' }, 'משהו קטן לעשות עכשיו'), title(t.text),
       h('div', { class: 'float-area' }, h('button', { class: 'buoy', type: 'button', onclick: () => runTask(t) }, h('span', { class: 'disc' }, 'להתחיל', h('small', {}, mins(t.min))))),
-      h('div', { class: 'pills above' }, state.tasks.length > 1 && btn('plain', 'משהו אחר', () => { flow.task++; showStep(); }), call && link('plain', `לדבר עם ${state.contact.name || 'מישהו'}`, call))], exits('דילוג', next));
+      h('div', { class: 'pills above' }, state.tasks.length > 1 && btn('plain', 'משהו אחר', () => { flow.task++; showStep(); }), call && link('plain', `לדבר עם ${state.contact.name || 'מישהו'}`, call))], skips());
     sea(() => ({ y: top$('.buoy').top + top$('.buoy').height * .66, storm: settle(), sun: .3, r: 40 }));
   },
   decide() {
@@ -334,7 +345,7 @@ const STEPS = {
 const scenery = () => sea(() => ({ y: Math.min(footY(), innerHeight * .74), storm: settle(), sun: .35 + .4 * flow.i / flow.steps.length, r: 44 }));
 
 function choice(q, options, key, glyphs) {
-  step([title(q), h('div', { class: 'choices above' }, options.map(o => h('button', { type: 'button', class: glyphs ? 'plain glyph' : 'plain', onclick: () => { flow.ev[key] = o; save(); next(); } }, glyphs && draw(GLYPHS[o], 48), o)))], exits('דילוג', next));
+  step([title(q), h('div', { class: 'choices above' }, options.map(o => h('button', { type: 'button', class: glyphs ? 'plain glyph' : 'plain', onclick: () => { flow.ev[key] = o; save(); next(); } }, glyphs && draw(GLYPHS[o], 48), o)))], skips());
   sea(() => ({ y: footY(), storm: settle(), sun: .3, r: 40 }));
 }
 
@@ -342,7 +353,7 @@ function runTask(t) {
   reset();
   const end = Date.now() + t.min * 60000;
   const time = h('span', { class: 'time num', role: 'timer' });
-  step([h('p', { class: 'lead above' }, 'יש זמן'), title(t.text), h('div', { class: 'float-area' }, h('div', { class: 'buoy' }, h('span', { class: 'disc' }, time)))], exits('סיימתי', next));
+  step([h('p', { class: 'lead above' }, 'יש זמן'), title(t.text), h('div', { class: 'float-area' }, h('div', { class: 'buoy' }, h('span', { class: 'disc' }, time)))], exits('סיימתי', next, true));
   // The button floats down with the water while the time runs out.
   const buoy = root.querySelector('.buoy'), area = top$('.float-area');
   const high = area.top + buoy.offsetHeight * .66, low = Math.max(high, area.bottom - buoy.offsetHeight * .34);
