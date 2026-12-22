@@ -244,7 +244,8 @@ const STEPS = {
       save();
       note.replaceChildren(h('h2', {}, 'נשמר'), h('p', { class: 'card' }, 'המשפט יחזור אליי באחת העצירות הבאות.'));
     } }, h('textarea', { name: 'text', rows: 2, maxlength: 200, required: true, 'aria-label': 'משפט לעצמי, לפעם הבאה' }), h('button', { class: 'plain' }, 'לשמור')));
-    root.append(sheet([group('חשוב לזכור', h('ul', { class: 'rows' }, some.map(t => h('li', {}, h('b', {}, t.text)))), h('div', {}, link('link', 'לכל המשפטים', '#know'))), !trial && !ev.note && note]));
+    root.append(sheet([group('חשוב לזכור', h('ul', { class: 'rows' }, some.map(t => h('li', {}, h('b', {}, t.text)))), h('div', {}, link('link', 'לכל המשפטים', '#know'))), !trial && !ev.note && note,
+      !trial && h('div', {}, btn('link', 'נכנסתי בטעות, למחוק מהספירה', () => remove('events', ev, () => go('home'))))]));
     sea(() => onOrb({ sun: .9, storm: 0 }), 2600, 'breath');
   },
   continued() {

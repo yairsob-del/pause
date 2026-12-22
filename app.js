@@ -102,7 +102,7 @@ function home() {
     navigator.standalone && card(h('h2', {}, 'העצירות נשמרות ב-Chrome'), h('p', { class: 'muted small' }, 'לאייקון הזה יש זיכרון נפרד, ולכן הן לא מופיעות כאן.'), link('primary', 'לפתוח ב-Chrome', `googlechromes://${location.host}${location.pathname}`)),
     ask?.lapse === null && card(h('h2', {}, 'איך זה נגמר?'), h('p', { class: 'muted small' }, stopLine(ask)),
       h('div', { class: 'pair' }, btn('plain', 'הייתה מעידה', () => { ask.lapse = true; save(); go('after'); }), btn('plain', 'לא הייתה', () => { ask.lapse = false; save(); render(); })),
-      h('div', {}, btn('link', 'לא עכשיו', () => answer('-')))),
+      h('div', { class: 'pair' }, btn('link', 'לא עכשיו', () => answer('-')), btn('link', 'נכנסתי בטעות', () => remove('events', ask)))),
     ask?.lapse && card(h('h2', {}, 'מה היה עוזר בפעם הקודמת?'), h('p', { class: 'muted small' }, stopLine(ask)),
       choices(['עוד קצת זמן', 'מישהו לדבר איתו', 'משימה אחרת', 'כלום, זה בסדר'], answer),
       h('div', {}, btn('link', 'לא עכשיו', () => answer('-')))),
@@ -196,7 +196,7 @@ function insightsPage() {
   const recent = state.events.slice(-12).reverse();
   const list = recent.length > 0 && group('רישום אחרון', h('p', { class: 'muted small' }, 'רק אני מחליט אם משהו היה מעידה.'),
     h('ul', { class: 'rows' }, recent.map(e => h('li', {}, h('span', { class: 'text' }, h('b', {}, e.outcome !== 'noted' ? outcomes[e.outcome] : e.lapse ? 'מעידה שרשמתי' : 'דחף שעבר'), h('span', { class: 'muted small' }, e.outcome === 'noted' ? when(e.at) : stopLine(e)), e.note && h('span', { class: 'small' }, e.note), signText(e) && h('span', { class: 'muted small' }, signText(e))),
-      e.outcome === 'noted' ? removeBtn('events', e, when(e.at)) : h('label', { class: 'lapse small' }, h('span', {}, 'מעידה'), h('input', { type: 'checkbox', checked: e.lapse, onchange: ev => { e.lapse = ev.target.checked; save(); render(); } }))))));
+      e.outcome !== 'noted' && h('label', { class: 'lapse small' }, h('span', {}, 'מעידה'), h('input', { type: 'checkbox', checked: e.lapse, onchange: ev => { e.lapse = ev.target.checked; save(); render(); } })), removeBtn('events', e, when(e.at))))));
   if (!s.enough) return page('עוד מוקדם לראות דפוס', `אחרי ${MIN_EVENTS} עצירות יופיעו כאן השעות וההרגשות שחוזרות.`, [recordCards(), card(h('h2', {}, `${s.total} מתוך ${MIN_EVENTS}`),
     h('div', { class: 'ten', 'aria-hidden': 'true' }, Array.from({ length: MIN_EVENTS }, (_, i) => h('i', { class: i < s.total ? 'dot' : 'dot other' })))), list], { tab: 'insights' });
   page(`ב-${s.share}% מהעצירות בחרתי לצאת`, '', [
@@ -323,6 +323,13 @@ function contact() {
 function data() {
   const msg = h('p', { role: 'status' }, notice);
   notice = '';
+  const clear = h('div', { class: 'stack' }, btn('plain', 'לאפס את הספירה', () => clear.replaceChildren(
+    h('p', {}, `יימחקו ${state.events.length} רשומות: עצירות, דחפים ומעידות.`),
+    btn('primary', 'כן, לאפס', () => {
+      const old = state.events;
+      state.events = []; save(); render();
+      toast('הספירה אופסה.', () => { state.events = [...old, ...state.events]; save(); render(); });
+    }), btn('quiet', 'לבטל', () => render()))));
   const wipe = h('div', { class: 'stack' }, h('div', {}, btn('link', 'למחוק הכול', () => wipe.replaceChildren(
     h('p', {}, 'כל הנתונים יימחקו מהטלפון. אי אפשר לשחזר בלי קובץ גיבוי.'),
     btn('primary', 'כן, למחוק הכול', () => { state = emptyState(); save(); applyTheme(); notice = 'הכול נמחק.'; render(); }), btn('quiet', 'לבטל', () => render())))));
@@ -349,7 +356,8 @@ function data() {
         if (!save()) throw new Error('full');
         applyTheme(); notice = 'הנתונים שוחזרו.'; render();
       } catch { state = old; msg.textContent = 'הקובץ לא מתאים. שום דבר לא השתנה.'; }
-    } }))), wipe], { back: '#setup' });
+    } }))),
+    state.events.length > 0 && group('ספירה', h('p', { class: 'muted small' }, 'ההגדרות, הסיבות והתוכניות נשארות. למחיקת רשומה אחת: תובנות, בסוף הדף.'), clear), wipe], { back: '#setup' });
 }
 
 // ---------- Routing ----------
