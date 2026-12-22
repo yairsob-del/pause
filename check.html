@@ -11,6 +11,13 @@ const round = cleanImport(JSON.parse(JSON.stringify(demo)));
 const nasty = cleanImport({ version: 1, events: [{ at: 'x', outcome: 'hack', before: 99 }], targets: [null, { from: '99:99' }], reasons: [{ photo: 'https://example.com/a.png' }] });
 const throws = f => { try { f(); return false; } catch { return true; } };
 const ten = insights(Array.from({ length: 10 }, (_, i) => event(i < 7 ? 'left' : 'continued', 23)), at(23, 30).getTime());
+// Signs: "now" is 14:00 unless a check says otherwise, and `ago` is minutes before it.
+const now = at(14).getTime();
+const stop = (ago, more) => ({ at: now - ago * 60000, target: 'A', lapse: false, feeling: '', ...more });
+const seen = (events, target = {}, risk = { from: '', to: '' }, t = now) => signs({ risk, events }, { name: 'A', type: 'app', ...target }, t).join();
+const lapse = (days, hour, feeling) => ({ at: at(hour).getTime() - days * DAY, target: 'A', lapse: true, feeling });
+const all = { checkin: true, reason: true, task: true };
+const own = { reasons: [{}], tasks: [{}] };
 const checks = {
   'hours: inside a day range': inHours('09:00', '17:00', at(9)) && !inHours('09:00', '17:00', at(17)),
   'hours: across midnight': inHours('22:00', '06:00', at(23)) && inHours('22:00', '06:00', at(5, 59)) && !inHours('22:00', '06:00', at(6)),
@@ -22,7 +29,26 @@ const checks = {
   'import: round trip': JSON.stringify(round.events.map(e => [e.at, e.outcome, e.before, e.after, e.feeling])) === JSON.stringify(demo.events.map(e => [e.at, e.outcome, e.before, e.after, e.feeling])) && round.plans[0].text === demo.plans[0].text,
   'import: cleans bad values': nasty.events[0].outcome === 'abandoned' && nasty.events[0].before === 10 && nasty.targets.length === 1 && nasty.targets[0].from === '' && nasty.reasons[0].photo === '',
   'import: rejects other files': throws(() => cleanImport({})) && throws(() => cleanImport(null)),
-  'contact: links': contactLink({ phone: '050-000 0000', via: 'wa' }) === 'https://wa.me/972500000000' && contactLink({ phone: '1201', via: 'tel' }) === 'tel:1201' && contactLink({ phone: '', via: 'tel' }) === '',
+  'contact: links': contactLink({ phone: '050-000 0000', via: 'wa' }) === 'https://wa.me/972500000000' && contactLink({ phone: '100', via: 'tel' }) === 'tel:100' && contactLink({ phone: '', via: 'tel' }) === '',
+  'signs: none for a plain opening': () => seen([]) === '',
+  'signs: hard hours, only when set': () => seen([], {}, { from: '13:00', to: '15:00' }) === 'hour' && seen([], {}, { from: '15:00', to: '16:00' }) === '' && seen([], {}, { from: '13:00', to: '' }) === '',
+  'signs: third stop within half an hour': () => seen([stop(29), stop(5)]) === 'repeat' && seen([stop(5)]) === '' && seen([stop(31), stop(5)]) === '',
+  'signs: store or browser right after another stop': () => ['store', 'browser'].every(type => seen([stop(10)], { type, name: 'B' }) === 'around') && seen([stop(10)], { name: 'B' }) === '' && seen([stop(31)], { type: 'store', name: 'B' }) === '',
+  'signs: the store after itself is not a way around': () => seen([stop(10)], { type: 'store' }) === '',
+  'signs: hour of two earlier lapses': () => seen([lapse(3, 13), lapse(9, 15)]) === 'past' && seen([lapse(3, 13)]) === '' && seen([lapse(3, 11), lapse(9, 17)]) === '',
+  'signs: lapse hour across midnight': () => seen([lapse(3, 23), lapse(9, 23)], {}, undefined, at(0).getTime()) === 'past',
+  'signs: stops not marked as lapses do not count': () => seen([{ ...lapse(3, 14), lapse: false }, lapse(9, 14)]) === '',
+  'signs: old lapses fade': () => seen([lapse(70, 14), lapse(80, 14)]) === '',
+  'signs: several together': () => seen([stop(20), stop(10)], { type: 'store', name: 'B' }, { from: '13:00', to: '15:00' }) === 'hour,repeat,around',
+  'signs: feeling of two earlier lapses': () => feelingSign([lapse(3, 1, 'לחץ'), lapse(9, 5, 'לחץ')], 'לחץ', now) && !feelingSign([lapse(3, 1, 'לחץ'), lapse(9, 5, 'כעס')], 'לחץ', now) && !feelingSign([lapse(3, 1, ''), lapse(9, 5, '')], '', now),
+  'flow: short with no extra sign': () => flowSteps(own, { steps: all }, []).join() === 'breathe,feeling,plan,decide',
+  'flow: short without questions': () => flowSteps(own, { steps: { ...all, checkin: false } }, []).join() === 'breathe,plan,decide',
+  'flow: full with one more sign': () => flowSteps(own, { steps: all }, ['hour']).join() === 'breathe,urge,feeling,trigger,plan,reason,task,decide',
+  'flow: full when I ask for it': () => flowSteps(own, undefined, []).join() === 'breathe,urge,feeling,trigger,plan,reason,task,decide',
+  'flow: full keeps my choices': () => flowSteps({ reasons: [], tasks: [{}] }, { steps: { ...all, task: false } }, ['hour']).join() === 'breathe,urge,feeling,trigger,plan,decide',
+  'import: hard hours, types and signs': () => (s => s.risk.from === '22:00' && s.risk.to === '' && s.targets.map(t => t.type).join() === 'store,browser,app' && s.events[0].signs.join() === 'hour')(cleanImport({ version: 1, risk: { from: '22:00', to: '99:00' }, targets: [{ type: 'store' }, { type: 'browser' }, { type: 'x' }], events: [{ signs: ['hour', 'x', 7] }] })),
+  'import: older backup without hard hours': () => (s => s.risk.from === '' && s.events[0].signs.length === 0)(cleanImport({ version: 1, targets: [], events: [{ at: 1 }] })),
 };
-document.getElementById('out').textContent = Object.entries(checks).map(([k, ok]) => `${ok ? 'ok  ' : 'FAIL'} ${k}`).join('\n');
+const passes = ok => { if (typeof ok !== 'function') return ok; try { return ok(); } catch (e) { return `${e}`; } };
+document.getElementById('out').textContent = Object.entries(checks).map(([k, ok]) => { const r = passes(ok); return `${r === true ? 'ok  ' : 'FAIL'} ${k}${typeof r === 'string' ? ` (${r})` : ''}`; }).join('\n');
 </script>

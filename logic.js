@@ -1,6 +1,12 @@
 // Pure rules, no DOM. Checked by check.html.
 const FEELINGS = ['שעמום', 'לחץ', 'בדידות', 'עייפות', 'כעס', 'אחר'];
 const TRIGGERS = ['דחיתי משימה', 'סיימתי משהו', 'קיבלתי הודעה', 'נכנסתי למיטה', 'הייתה שיחה קשה', 'בלי סיבה ברורה'];
+const TYPES = ['app', 'site', 'store', 'browser'];
+// Opening a marked place is one sign by itself. Each of these is one more.
+const SIGNS = {
+  hour: 'שעה קשה', repeat: 'כמה עצירות ברצף', around: 'מיד אחרי עצירה במקום אחר',
+  past: 'שעה שחזרה לפני מעידות', feeling: 'הרגשה שחזרה לפני מעידות',
+};
 const MIN_EVENTS = 10;
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -16,6 +22,33 @@ function inHours(from, to, date) {
 
 const planMatches = (plan, feeling, date) =>
   inHours(plan.from, plan.to, date) && (!plan.feeling || plan.feeling === feeling);
+
+// Only lapses the user marked count, and only from the last two months.
+const lapses = (events, now) => events.filter(e => e.lapse && now - e.at < 60 * DAY);
+
+function signs(s, target, now = Date.now()) {
+  const recent = s.events.filter(e => now - e.at < DAY / 48);
+  const minute = t => new Date(t).getHours() * 60 + new Date(t).getMinutes();
+  const sameHour = e => { const d = Math.abs(minute(e.at) - minute(now)); return Math.min(d, 1440 - d) <= 60; };
+  return [
+    s.risk.from && s.risk.to && inHours(s.risk.from, s.risk.to, new Date(now)) && 'hour',
+    recent.length >= 2 && 'repeat',
+    ['store', 'browser'].includes(target.type) && recent.some(e => e.target !== target.name) && 'around',
+    lapses(s.events, now).filter(sameHour).length >= 2 && 'past',
+  ].filter(Boolean);
+}
+
+// Known only once the feeling is picked, so it can turn a short stop into a full one.
+const feelingSign = (events, feeling, now = Date.now()) =>
+  !!feeling && lapses(events, now).filter(e => e.feeling === feeling).length >= 2;
+
+// Short when opening the place is the only sign. Without a target I asked for the stop myself, so it is full.
+function flowSteps(s, target, found) {
+  const on = target?.steps || { checkin: true, reason: true, task: true };
+  if (target && !found.length) return ['breathe', ...(on.checkin ? ['feeling'] : []), 'plan', 'decide'];
+  return ['breathe', ...(on.checkin ? ['urge', 'feeling', 'trigger'] : []), 'plan',
+    ...(on.reason && s.reasons.length ? ['reason'] : []), ...(on.task && s.tasks.length ? ['task'] : []), 'decide'];
+}
 
 const startOfDay = t => new Date(t).setHours(0, 0, 0, 0);
 
@@ -48,7 +81,7 @@ function insights(events, now = Date.now()) {
 
 const emptyState = () => ({
   version: 1, demo: false, theme: 'auto', breath: 10, lastExport: 0,
-  targets: [], reasons: [], plans: [], events: [], contact: { name: '', phone: '', via: 'tel' },
+  targets: [], reasons: [], plans: [], events: [], risk: { from: '', to: '' }, contact: { name: '', phone: '', via: 'tel' },
   tasks: [
     { id: 't1', text: 'לשתות כוס מים', min: 1 }, { id: 't2', text: 'לצאת מהחדר', min: 2 },
     { id: 't3', text: '10 סקוואטים', min: 1 }, { id: 't4', text: 'לשטוף פנים', min: 1 },
@@ -73,8 +106,9 @@ function cleanImport(raw) {
     breath: pick(raw.breath, [10, 20, 30], 10),
     lastExport: num(raw.lastExport, 0, Infinity, 0),
     contact: { name: str(c.name, 60), phone: str(c.phone, 30), via: pick(c.via, ['tel', 'wa'], 'tel') },
+    risk: { from: time(raw.risk?.from), to: time(raw.risk?.to) },
     targets: list(raw.targets, t => ({
-      type: pick(t.type, ['app', 'site'], 'app'), name: str(t.name, 80), enabled: t.enabled !== false,
+      type: pick(t.type, TYPES, 'app'), name: str(t.name, 80), enabled: t.enabled !== false,
       from: time(t.from), to: time(t.to), allow: num(t.allow, 1, 60, 5),
       steps: { checkin: t.steps?.checkin !== false, reason: t.steps?.reason !== false, task: t.steps?.task !== false },
     })),
@@ -84,7 +118,7 @@ function cleanImport(raw) {
     events: list(raw.events, e => ({
       at: num(e.at, 0, 8e15, 0), target: str(e.target, 80), outcome: pick(e.outcome, ['left', 'continued', 'abandoned'], 'abandoned'),
       before: rate(e.before), after: rate(e.after), feeling: pick(e.feeling, FEELINGS, ''), trigger: pick(e.trigger, TRIGGERS, ''),
-      helped: str(e.helped, 120), lapse: e.lapse === true,
+      helped: str(e.helped, 120), lapse: e.lapse === true, signs: Object.keys(SIGNS).filter(k => Array.isArray(e.signs) && e.signs.includes(k)),
     })),
   };
 }
@@ -104,7 +138,9 @@ function demoState(now = Date.now()) {
   s.targets = [
     { id: 'demo-app', type: 'app', name: 'אפליקציה לדוגמה', enabled: true, from: '', to: '', allow: 5, steps: { ...steps } },
     { id: 'demo-site', type: 'site', name: 'example.com', enabled: true, from: '21:00', to: '06:00', allow: 5, steps: { ...steps } },
+    { id: 'demo-store', type: 'store', name: 'App Store', enabled: true, from: '', to: '', allow: 5, steps: { ...steps } },
   ];
+  s.risk = { from: '22:00', to: '02:00' };
   s.reasons = [
     { id: 'r1', text: 'בבוקר אני רוצה לקום עם ראש שקט.', photo: '' },
     { id: 'r2', text: 'הערב הזה שלי. אני בוחר מה לעשות איתו.', photo: '' },
@@ -120,7 +156,7 @@ function demoState(now = Date.now()) {
     s.events.push({
       id: `d${i}`, at: at.getTime(), target: s.targets[i % 3 ? 0 : 1].name, outcome, before,
       after: outcome === 'left' ? before - 1 - i % 4 : before, feeling: FEELINGS[[0, 3, 0, 1, 0, 2][i % 6]],
-      trigger: TRIGGERS[[3, 0, 3, 5, 1][i % 5]], helped: '', lapse: false,
+      trigger: TRIGGERS[[3, 0, 3, 5, 1][i % 5]], helped: '', lapse: i % 8 === 1, signs: [],
     });
   }
   s.events.sort((a, b) => a.at - b.at);

@@ -12,7 +12,8 @@ let cleanup = () => {};
 let notice = '';
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(KEY)) || demoState(); } catch { return demoState(); }
+  // The empty state fills in fields that an older version did not save.
+  try { const saved = JSON.parse(localStorage.getItem(KEY)); return saved ? { ...emptyState(), ...saved } : demoState(); } catch { return demoState(); }
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; }
@@ -65,6 +66,8 @@ const ICONS = {
   next: 'M14 6l-6 6 6 6', back: 'M10 6l6 6-6 6', grip: 'M7 9.5 12 4.5l5 5M7 14.5l5 5 5-5',
   app: 'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M11 18h2',
   site: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18',
+  store: 'M5 8h14l1 11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2L5 8M8.5 11V7a3.5 3.5 0 0 1 7 0v4',
+  browser: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M3 9h18M6.5 6.5h.01M9.5 6.5h.01',
   heart: 'M12 20C5 15 3 12 3 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.5C21 12 19 15 12 20',
   task: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2',
   person: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21c1-5 4-6 8-6s7 1 8 6',
@@ -109,20 +112,27 @@ function begin(targetId) { flow = null; go(`flow/${encodeURIComponent(targetId)}
 
 function startFlow(targetId) {
   const target = state.targets.find(t => t.id === targetId);
-  const steps = target?.steps || { checkin: true, reason: true, task: true };
+  const found = target ? signs(state, target) : [];
   // Logged as abandoned first. The answer updates it, so closing the page needs no handler.
-  const ev = { id: uid(), at: Date.now(), target: target?.name || '', outcome: 'abandoned', before: null, after: null, feeling: '', trigger: '', helped: '', lapse: false };
+  const ev = { id: uid(), at: Date.now(), target: target?.name || '', outcome: 'abandoned', before: null, after: null, feeling: '', trigger: '', helped: '', lapse: false, signs: found };
   state.events.push(ev);
   save();
   const seen = state.events.length;
   flow = {
     target, ev, i: 0, reason: seen % (state.reasons.length || 1), task: seen % (state.tasks.length || 1),
-    steps: ['breathe', ...(steps.checkin ? ['urge', 'feeling', 'trigger'] : []), 'plan',
-      ...(steps.reason && state.reasons.length ? ['reason'] : []), ...(steps.task && state.tasks.length ? ['task'] : []), 'decide'],
+    steps: flowSteps(state, target, found),
   };
 }
+const signText = e => (e.signs || []).map(k => SIGNS[k]).join(', ');
 const matchingPlan = () => state.plans.find(p => planMatches(p, flow.ev.feeling, new Date()));
 function next() {
+  const { ev, target } = flow;
+  if (flow.steps[flow.i] === 'feeling' && target && feelingSign(state.events, ev.feeling)) {
+    // A short stop has only shown breathing and this question, so everything else is still ahead.
+    if (!ev.signs.length) flow.steps = ['breathe', 'feeling', ...flowSteps(state, target, ['feeling']).filter(s => s !== 'breathe' && s !== 'feeling')];
+    ev.signs.push('feeling');
+    save();
+  }
   flow.i++;
   if (flow.steps[flow.i] === 'plan' && !matchingPlan()) flow.i++;
   render();
@@ -180,7 +190,8 @@ const STEPS = {
   breathe() {
     const word = h('p', { class: 'breath above', role: 'status' }, 'לשאוף');
     const rest = h('p', { class: 'lead num above', 'aria-hidden': 'true' });
-    step([h('h1', { class: 'lead above', tabindex: -1 }, flow.target ? `רגע לפני ${flow.target.name}` : 'טוב שעצרתי'), word, rest], exits());
+    step([h('h1', { class: 'lead above', tabindex: -1 }, flow.target ? `רגע לפני ${flow.target.name}` : 'טוב שעצרתי'),
+      flow.ev.signs.length > 0 && h('p', { class: 'above' }, `סימנים עכשיו: ${signText(flow.ev)}`), word, rest], exits());
     const y = innerHeight * .62, r = Math.min(innerWidth * .19, 84);
     Sea.set({ y, storm: .12, sun: .1, r }, 0);
     const began = Date.now();
@@ -202,7 +213,9 @@ const STEPS = {
   },
   urge() {
     const r = rating(flow.ev.before ?? 5, null, v => { flow.ev.before = v; save(); root.querySelector('.foot .quiet').textContent = 'הלאה'; });
-    step([title('כמה חזק הדחף?'), h('p', { class: 'lead above' }, 'להזיז את הים לגובה המתאים.'), r.box], exits(flow.ev.before == null ? 'דילוג' : 'הלאה', next));
+    // The feeling is known here only when it has just made a short stop longer.
+    const grew = flow.ev.signs.includes('feeling') && 'ההרגשה הזאת חזרה לפני מעידות, אז נשארים עוד רגע. ';
+    step([title('כמה חזק הדחף?'), h('p', { class: 'lead above' }, grew, 'להזיז את הים לגובה המתאים.'), r.box], exits(flow.ev.before == null ? 'דילוג' : 'הלאה', next));
     r.place(1100);
   },
   feeling() { choice('מה ההרגשה עכשיו?', FEELINGS, 'feeling', true); },
@@ -324,7 +337,7 @@ function home() {
   mount(h('main', { class: 'home-scene' },
     h('h1', { class: 'above', tabindex: -1 }, left ? [h('span', { class: 'total num' }, String(left)), left === 1 ? 'פעם שבחרתי לצאת' : 'פעמים שבחרתי לצאת'] : 'כאן עוצרים לרגע'),
     h('button', { class: 'buoy', type: 'button', onclick: () => begin('now') }, h('span', { class: 'disc' }, 'יש לי', h('br'), 'דחף עכשיו')),
-    h('p', { class: 'today above' }, today.length ? `היום עצרתי ${times(today.length)}, ויצאתי ${todayLeft ? times(todayLeft) : 'עוד לא'}` : 'היום עוד לא הייתה עצירה')),
+    h('p', { class: 'today above' }, today.length ? `היום עצרתי ${times(today.length)}, ${todayLeft ? `ויצאתי ${times(todayLeft)}` : 'ועוד לא יצאתי'}` : 'היום עוד לא הייתה עצירה')),
   sheet(body), tabBar('home'));
   sea(() => ({ y: top$('.buoy').top + scrollY + top$('.buoy').height * .66, storm: .06, sun: .8, r: 38 }));
 }
@@ -385,7 +398,7 @@ function insightsPage() {
   const outcomes = { left: 'יצאתי', continued: 'המשכתי', abandoned: 'נסגר באמצע' };
   const recent = state.events.slice(-12).reverse();
   const log = recent.length > 0 && group('עצירות אחרונות', h('p', { class: 'muted small' }, 'רק אני מחליט אם משהו היה מעידה.'),
-    h('ul', { class: 'rows' }, recent.map(e => h('li', {}, h('span', { class: 'text' }, h('b', {}, outcomes[e.outcome]), h('span', { class: 'muted small' }, `${e.target || 'עצירה ידנית'}, ${when(e.at)}`)),
+    h('ul', { class: 'rows' }, recent.map(e => h('li', {}, h('span', { class: 'text' }, h('b', {}, outcomes[e.outcome]), h('span', { class: 'muted small' }, `${e.target || 'עצירה ידנית'}, ${when(e.at)}`), signText(e) && h('span', { class: 'muted small' }, signText(e))),
       h('label', { class: 'lapse small' }, h('span', {}, 'מעידה'), h('input', { type: 'checkbox', checked: e.lapse, onchange: ev => { e.lapse = ev.target.checked; save(); } }))))));
   if (!s.enough) return page('עוד מוקדם לראות דפוס', `אחרי ${MIN_EVENTS} עצירות יופיעו כאן השעות וההרגשות שחוזרות. עד עכשיו: ${s.total}.`, [log], { tab: 'insights' });
   page(`ב-${s.share}% מהעצירות בחרתי לצאת`, '', [
@@ -400,6 +413,12 @@ const removeBtn = (list, item, name) => h('button', { class: 'link', type: 'butt
 const values = e => { e.preventDefault(); return Object.fromEntries(new FormData(e.target)); };
 const adder = (label, open, form) => h('details', { open }, h('summary', { class: 'plain' }, label), h('div', { class: 'card' }, h('h2', {}, label), form));
 const toggle = (label, get, set) => h('li', {}, h('label', { class: 'check' }, h('span', {}, label), h('input', { type: 'checkbox', role: 'switch', class: 'switch', checked: get, onchange: e => { set(e.target.checked); save(); } })));
+
+const hours = (o, from, to) => h('div', { class: 'pair' }, [['from', from], ['to', to]].map(([k, text]) => field(text, h('input', { type: 'time', value: o[k], onchange: e => { o[k] = e.target.value; save(); } }))));
+function addTarget(type, name) {
+  const t = { id: uid(), type, name, enabled: true, from: '', to: '', allow: 5, steps: { checkin: true, reason: true, task: true } };
+  state.targets.push(t); save(); go(`target/${t.id}`);
+}
 
 function plans() {
   const say = p => [p.from && p.to && `השעה בין ${p.from} ל-${p.to}`, p.feeling && `ההרגשה היא ${p.feeling}`].filter(Boolean).join(' ו');
@@ -425,10 +444,15 @@ function setup() {
       adder('להוסיף אפליקציה או אתר', !state.targets.length, h('form', { class: 'stack', onsubmit: e => {
         const v = values(e), name = v.name.trim();
         if (!name) return;
-        const t = { id: uid(), type: v.type, name, enabled: true, from: '', to: '', allow: 5, steps: { checkin: true, reason: true, task: true } };
-        state.targets.push(t); save(); go(`target/${t.id}`);
-      } }, field('סוג', h('select', { name: 'type' }, options([['app', 'אפליקציה'], ['site', 'אתר']], 'app'))),
-        field('שם או כתובת', h('input', { name: 'name', required: true, maxlength: 80, autocomplete: 'off', autocapitalize: 'off' })), h('button', { class: 'primary' }, 'להוסיף')))),
+        addTarget(v.type, name);
+      } }, field('סוג', h('select', { name: 'type' }, options([['app', 'אפליקציה'], ['site', 'אתר'], ['store', 'חנות אפליקציות'], ['browser', 'דפדפן']], 'app'))),
+        field('שם או כתובת', h('input', { name: 'name', required: true, maxlength: 80, autocomplete: 'off', autocapitalize: 'off' })), h('button', { class: 'primary' }, 'להוסיף'))),
+      !state.targets.some(t => t.type === 'store') && card(h('div', { class: 'row' }, h('span', { class: 'badge' }, icon('store')),
+        h('p', { class: 'text small' }, h('b', {}, 'לעצור לפני הורדה'), h('span', { class: 'muted' }, 'אי אפשר לזהות את ההורדה עצמה, אבל אפשר לעצור כשהחנות נפתחת.'))),
+        btn('plain', 'להוסיף את App Store', () => addTarget('store', 'App Store')))),
+    group('מתי העצירה מתארכת', h('p', {}, 'עצירה רגילה היא נשימה ושאלה אחת. כל אחד מהסימנים האלה מוסיף את שאר השלבים:'),
+      h('ul', { class: 'signs' }, ['השעה קשה, לפי השעות שכאן', 'זו עצירה שלישית בתוך חצי שעה', 'חנות או דפדפן נפתחו מיד אחרי עצירה במקום אחר', 'השעה או ההרגשה חזרו לפני מעידות שסימנתי'].map(x => h('li', {}, x))),
+      hours(state.risk, 'קשה לי משעה', 'עד שעה'), h('p', { class: 'muted small' }, 'צריך למלא את שתי השעות. אפשר גם לעבור את חצות.')),
     group('מה יופיע בעצירה', h('ul', { class: 'rows' },
       navRow('heart', 'הסיבות שלי', state.reasons.length ? `כרטיסים: ${state.reasons.length}` : 'עוד אין', '#reasons'),
       navRow('task', 'משימות קצרות', `ברשימה: ${state.tasks.length}`, '#tasks'),
@@ -446,8 +470,8 @@ function targetPage(id) {
   page(t.name, '', [
     card(h('ul', { class: 'rows' }, toggle('לעצור אותי כאן', t.enabled, v => { t.enabled = v; }))),
     group('באילו שעות', h('p', { class: 'muted small' }, 'בלי שעות, העצירה פעילה כל היום. אפשר גם לעבור את חצות.'),
-      h('div', { class: 'pair' }, ['from', 'to'].map(k => field(k === 'from' ? 'משעה' : 'עד שעה', h('input', { type: 'time', value: t[k], onchange: e => { t[k] = e.target.value; save(); } }))))),
-    group('מה יופיע', h('ul', { class: 'rows' }, toggle('שאלות קצרות', t.steps.checkin, v => { t.steps.checkin = v; }), toggle('סיבה שלי', t.steps.reason, v => { t.steps.reason = v; }), toggle('משימה קצרה', t.steps.task, v => { t.steps.task = v; }))),
+      hours(t, 'משעה', 'עד שעה')),
+    group('מה יופיע', h('p', { class: 'muted small' }, 'הסיבה והמשימה מופיעות רק כשיש סימן נוסף, למשל שעה קשה.'), h('ul', { class: 'rows' }, toggle('שאלות קצרות', t.steps.checkin, v => { t.steps.checkin = v; }), toggle('סיבה שלי', t.steps.reason, v => { t.steps.reason = v; }), toggle('משימה קצרה', t.steps.task, v => { t.steps.task = v; }))),
     group('אם המשכתי', field('לא לעצור שוב במשך', h('select', { onchange: e => { t.allow = Number(e.target.value); save(); } }, options([...new Set([2, 5, 10, 15, 30, t.allow])].sort((a, b) => a - b).map(n => [n, mins(n)]), t.allow)))),
     btn('primary', 'לנסות את העצירה', () => begin(t.id)),
     h('div', {}, btn('link', 'להסיר מהרשימה', () => { state.targets = state.targets.filter(x => x !== t); save(); go('setup'); })),
