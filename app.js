@@ -433,7 +433,7 @@ function home() {
   const answer = text => { ask.helped = text; save(); render(); };
   const body = [
     // The installed app and the browser do not share data, and shortcuts open the browser.
-    navigator.standalone && card(h('p', { class: 'small' }, 'עצירות שנפתחות לבד נשמרות בדפדפן, ולא כאן.')),
+    navigator.standalone && card(h('h2', {}, 'העצירות נשמרות ב-Chrome'), h('p', { class: 'muted small' }, 'לאייקון הזה יש זיכרון נפרד, ולכן הן לא מופיעות כאן.'), link('primary', 'לפתוח ב-Chrome', `googlechromes://${location.host}${location.pathname}`)),
     ask?.lapse === null && card(h('h2', {}, 'איך זה נגמר?'), h('p', { class: 'muted small' }, stopLine(ask)),
       h('div', { class: 'pair' }, btn('plain', 'הייתה מעידה', () => { ask.lapse = true; save(); go('after'); }), btn('plain', 'לא הייתה', () => { ask.lapse = false; save(); render(); })),
       h('div', {}, btn('link', 'לא עכשיו', () => answer('-')))),
