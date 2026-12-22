@@ -1,10 +1,11 @@
 // Offline copy of the whole app. Raise VERSION with every release, or phones keep the old files.
-const VERSION = 'pause-12';
+const VERSION = 'pause-13';
 const FILES = ['./', 'style.css', 'logic.js', 'sea.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(VERSION);
-  await cache.addAll(FILES.map(file => new Request(file, { cache: 'reload' })));
+  // GitHub serves old copies for up to ten minutes after a release. A new address skips them, or they would be kept for good.
+  await cache.addAll(FILES.map(file => new Request(`${file}?${VERSION}`, { cache: 'reload' })));
   await self.skipWaiting();
 })()));
 
