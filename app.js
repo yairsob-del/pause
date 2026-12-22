@@ -113,7 +113,10 @@ const group = (name, ...kids) => h('section', { class: 'group' }, h('h2', {}, na
 function begin(targetId) { flow = null; go(`flow/${encodeURIComponent(targetId)}`); }
 
 function startFlow(targetId) {
-  const target = state.targets.find(t => t.id === targetId);
+  const opened = triggerTarget(state.targets, targetId);
+  // A stop opened by a shortcut is real use, so the sample data must not affect it.
+  if (opened && state.demo) { state = { ...emptyState(), theme: state.theme }; return startFlow(targetId); }
+  const target = opened || state.targets.find(t => t.id === targetId);
   const found = target ? signs(state, target) : [];
   // Logged as abandoned first. The answer updates it, so closing the page needs no handler.
   const ev = { id: uid(), at: Date.now(), target: target?.name || '', outcome: 'abandoned', before: null, after: null, feeling: '', trigger: '', helped: '', lapse: false, signs: found };
@@ -121,18 +124,18 @@ function startFlow(targetId) {
   save();
   const seen = state.events.length;
   flow = {
-    target, ev, i: 0, reason: seen % (state.reasons.length || 1), task: seen % (state.tasks.length || 1),
+    arg: targetId, target, ev, opened: !!opened, i: 0, reason: seen % (state.reasons.length || 1), task: seen % (state.tasks.length || 1),
     steps: flowSteps(state, target, found),
   };
 }
 const signText = e => (e.signs || []).map(k => SIGNS[k]).join(', ');
 const matchingPlan = () => state.plans.find(p => planMatches(p, flow.ev.feeling, new Date()));
 function next() {
-  const { ev, target } = flow;
-  if (flow.steps[flow.i] === 'feeling' && target && feelingSign(state.events, ev.feeling)) {
-    // A short stop has only shown breathing and this question, so everything else is still ahead.
-    if (!ev.signs.length) flow.steps = ['breathe', 'feeling', ...flowSteps(state, target, ['feeling']).filter(s => s !== 'breathe' && s !== 'feeling')];
-    ev.signs.push('feeling');
+  const { ev, target } = flow, now = flow.steps[flow.i];
+  const sign = now === 'feeling' && target && feelingSign(state.events, ev.feeling) ? 'feeling' : now === 'want' && ev.want === WANTS[0] && 'again';
+  if (sign) {
+    if (!ev.signs.length) flow.steps = growFlow(state, target, flow.steps, flow.i, sign);
+    ev.signs.push(sign);
     save();
   }
   flow.i++;
@@ -194,8 +197,9 @@ const STEPS = {
     const rest = h('p', { class: 'lead num above', 'aria-hidden': 'true' });
     step([h('h1', { class: 'lead above', tabindex: -1 }, flow.target ? `רגע לפני ${flow.target.name}` : 'טוב שעצרתי'),
       flow.ev.signs.length > 0 && h('p', { class: 'above' }, `סימנים עכשיו: ${signText(flow.ev)}`), word, rest], exits());
-    const y = innerHeight * .62, r = Math.min(innerWidth * .19, 84);
-    Sea.set({ y, storm: .12, sun: .1, r }, 0);
+    root.querySelector('.flow-main').classList.add('still');
+    const y = innerHeight * .64, r = Math.min(innerWidth * .22, innerHeight * .12), big = r * 1.25;
+    Sea.set({ y, storm: .12, sun: .1, r, x: 1 }, 0);
     const began = Date.now();
     let phase = '';
     const tick = () => {
@@ -205,7 +209,7 @@ const STEPS = {
       if (now !== phase) {
         phase = now;
         word.textContent = now === 'in' ? 'לשאוף' : 'לנשוף';
-        if (!calm.matches) Sea.set(now === 'in' ? { y: y - 26, sun: .95, storm: .12, r } : { y, sun: .1, storm: 0, r }, now === 'in' ? 4000 : 6000, 'breath');
+        if (!calm.matches) Sea.set(now === 'in' ? { y: y - 26, sun: .85, storm: .12, r: big, x: 1 } : { y, sun: .1, storm: 0, r, x: 1 }, now === 'in' ? 4000 : 6000, 'breath');
       }
       rest.textContent = `עוד ${Math.ceil(state.breath - t)} שניות`;
     };
@@ -216,10 +220,11 @@ const STEPS = {
   urge() {
     const r = rating(flow.ev.before ?? 5, null, v => { flow.ev.before = v; save(); root.querySelector('.foot .quiet').textContent = 'הלאה'; });
     // The feeling is known here only when it has just made a short stop longer.
-    const grew = flow.ev.signs.includes('feeling') && 'ההרגשה הזאת חזרה לפני מעידות, אז נשארים עוד רגע. ';
+    const grew = flow.ev.signs.includes('feeling') ? 'ההרגשה הזאת חזרה לפני מעידות, אז נשארים עוד רגע. ' : flow.ev.signs.includes('again') && 'כבר מחקתי את זה פעם, אז נשארים עוד רגע. ';
     step([title('כמה חזק הדחף?'), h('p', { class: 'lead above' }, grew, 'להזיז את הים לגובה המתאים.'), r.box], exits(flow.ev.before == null ? 'דילוג' : 'הלאה', next));
     r.place(1100);
   },
+  want() { choice('מה באתי להוריד?', WANTS, 'want'); },
   feeling() { choice('מה ההרגשה עכשיו?', FEELINGS, 'feeling', true); },
   trigger() { choice('מה קרה רגע לפני?', TRIGGERS, 'trigger'); },
   plan() {
@@ -260,10 +265,12 @@ const STEPS = {
   left() {
     const n = state.events.filter(e => e.outcome === 'left').length;
     step([h('h1', { class: 'breath above', tabindex: -1 }, 'יצאתי'), h('p', { class: 'lead above' }, n === 1 ? 'זו הפעם הראשונה שבחרתי לצאת.' : `בחרתי לצאת ${times(n)} עד היום.`)], btn('primary', 'סיום', () => go('home')));
-    sea(() => ({ y: innerHeight * .66, storm: 0, sun: 1.15, r: Math.min(innerWidth * .19, 84) }), 3200, 'breath');
+    root.querySelector('.flow-main').classList.add('still');
+    sea(() => ({ y: innerHeight * .68, storm: 0, sun: 1, r: Math.min(innerWidth * .26, innerHeight * .13), x: 1 }), 3200, 'breath');
   },
   continued() {
-    step([h('h1', { class: 'breath above', tabindex: -1 }, 'ממשיכים'), h('p', { class: 'lead above' }, flow.target ? `לא תהיה כאן עצירה נוספת במשך ${mins(flow.target.allow)}.` : 'אפשר לחזור לכאן בכל רגע.')], btn('primary', 'סיום', () => go('home')));
+    step([h('h1', { class: 'breath above', tabindex: -1 }, 'ממשיכים'), h('p', { class: 'lead above' }, flow.target ? `לא תהיה כאן עצירה נוספת במשך ${mins(flow.target.allow)}.` : 'אפשר לחזור לכאן בכל רגע.')],
+      flow.opened ? link('primary', `לפתוח ל${flow.target.allow === 1 ? '' : '-'}${mins(flow.target.allow)}`, passLink(flow.target)) : btn('primary', 'סיום', () => go('home')));
     sea(() => ({ y: innerHeight * .66, storm: .1, sun: .5, r: Math.min(innerWidth * .19, 84) }), 1800);
   },
 };
@@ -450,11 +457,10 @@ function setup() {
       } }, field('סוג', h('select', { name: 'type' }, options([['app', 'אפליקציה'], ['site', 'אתר'], ['store', 'חנות אפליקציות'], ['browser', 'דפדפן']], 'app'))),
         field('שם או כתובת', h('input', { name: 'name', required: true, maxlength: 80, autocomplete: 'off', autocapitalize: 'off' })), h('button', { class: 'primary' }, 'להוסיף'))),
       !state.targets.some(t => t.type === 'store') && card(h('div', { class: 'row' }, h('span', { class: 'badge' }, icon('store')),
-        h('p', { class: 'text small' }, h('b', {}, 'לעצור לפני הורדה'), h('span', { class: 'muted' }, 'אי אפשר לזהות את ההורדה עצמה, אבל אפשר לעצור כשהחנות נפתחת.'))),
+        h('p', { class: 'text small' }, h('b', {}, 'לעצור לפני הורדה'), h('span', { class: 'muted' }, 'כשהחנות נפתחת, Pause ישאל מה באתי להוריד. הורדה חוזרת מאריכה את העצירה.'))),
         btn('plain', 'להוסיף את App Store', () => addTarget('store', 'App Store')))),
-    group('מתי העצירה מתארכת', h('p', {}, 'עצירה רגילה היא נשימה ושאלה אחת. כל אחד מהסימנים האלה מוסיף את שאר השלבים:'),
-      h('ul', { class: 'signs' }, ['השעה קשה, לפי השעות שכאן', 'זו עצירה שלישית בתוך חצי שעה', 'חנות או דפדפן נפתחו מיד אחרי עצירה במקום אחר', 'השעה או ההרגשה חזרו לפני מעידות שסימנתי'].map(x => h('li', {}, x))),
-      hours(state.risk, 'קשה לי משעה', 'עד שעה'), h('p', { class: 'muted small' }, 'צריך למלא את שתי השעות. אפשר גם לעבור את חצות.')),
+    group('השעות הקשות שלי', h('p', { class: 'muted small' }, 'בשעות האלה העצירה ארוכה יותר. צריך למלא את שתיהן, ואפשר לעבור את חצות.'), hours(state.risk, 'קשה לי משעה', 'עד שעה')),
+    adder('מה עוד מאריך עצירה', false, h('ul', { class: 'signs' }, ['באתי להוריד משהו שכבר מחקתי', 'זו עצירה שלישית בתוך חצי שעה', 'חנות או דפדפן נפתחו מיד אחרי עצירה במקום אחר', 'השעה או ההרגשה חזרו לפני מעידות שסימנתי'].map(x => h('li', {}, x)))),
     group('מה יופיע בעצירה', h('ul', { class: 'rows' },
       navRow('heart', 'הסיבות שלי', state.reasons.length ? `כרטיסים: ${state.reasons.length}` : 'עוד אין', '#reasons'),
       navRow('task', 'משימות קצרות', `ברשימה: ${state.tasks.length}`, '#tasks'),
@@ -564,7 +570,7 @@ function render() {
   let [name, arg = ''] = location.hash.slice(1).split('/');
   try { arg = decodeURIComponent(arg); } catch { arg = ''; }
   if (name === 'flow') {
-    if (!flow) startFlow(arg);
+    if (flow?.arg !== arg) startFlow(arg); // a shortcut may open another stop in the same tab
     return STEPS[flow.steps[flow.i]]();
   }
   flow = null;

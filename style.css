@@ -60,9 +60,11 @@ button, summary { cursor: pointer; }
 .flow-top i.done { opacity: .85; }
 .flow-main { flex: 1; display: flex; flex-direction: column; gap: .5rem; padding-block: 2rem 1.75rem; }
 .flow-main > .above { animation: arrive .5s cubic-bezier(.22, 1, .36, 1) backwards; }
+.flow-main.still { text-align: center; }
+.sheet > div > * { animation: arrive .45s cubic-bezier(.22, 1, .36, 1) backwards; }
 @keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
 .lead { font-size: 1.125rem; }
-.breath { font-size: clamp(4rem, 23vw, 6.5rem); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; }
+.breath { font-size: min(17vw, 6.5rem); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; }
 .reason { font-size: clamp(2rem, 9.5vw, 2.75rem); line-height: 1.22; font-weight: 700; letter-spacing: -.015em; text-wrap: pretty; }
 .reason-photo { inline-size: 100%; block-size: 38dvh; object-fit: cover; border-radius: 1.5rem; box-shadow: var(--lift); margin-block-end: .75rem; }
 /* Sticky, so leaving stays one tap away on small screens and with large text. */
@@ -158,7 +160,7 @@ details[open] > summary { display: none; }
 .week li { display: grid; grid-template-rows: 5.75rem auto; justify-items: center; gap: .5rem; }
 .week div { display: flex; flex-direction: column-reverse; gap: .25rem; align-items: center; }
 .dot { display: block; inline-size: .9375rem; block-size: .9375rem; border-radius: 50%; background: var(--accent); }
-.dot.other { background: none; border: 2px solid var(--muted); }
+.dot.other { background: var(--tint); border: 1.5px solid var(--off); }
 .week .now { font-weight: 700; }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
 .legend span { display: inline-flex; align-items: center; gap: .5rem; }
@@ -168,7 +170,7 @@ details[open] > summary { display: none; }
 .bars > div { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 2px; border-radius: .5rem .5rem 0 0; }
 .bars > div.on { background: var(--tint); }
 .bars i { display: block; inline-size: 12px; block-size: var(--h); border-radius: 4px 4px 0 0; background: var(--accent); }
-.bars i.other { background: none; border: 2px solid var(--muted); }
+.bars i.other { background: var(--tint); border: 1.5px solid var(--off); }
 .day-wave { inline-size: 100%; block-size: 9rem; }
 .day-wave .night { fill: var(--fill); stroke: none; opacity: .6; }
 .day-wave .area { fill: var(--tint); stroke: none; }

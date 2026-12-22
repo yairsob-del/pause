@@ -46,6 +46,13 @@ const checks = {
   'flow: full with one more sign': () => flowSteps(own, { steps: all }, ['hour']).join() === 'breathe,urge,feeling,trigger,plan,reason,task,decide',
   'flow: full when I ask for it': () => flowSteps(own, undefined, []).join() === 'breathe,urge,feeling,trigger,plan,reason,task,decide',
   'flow: full keeps my choices': () => flowSteps({ reasons: [], tasks: [{}] }, { steps: { ...all, task: false } }, ['hour']).join() === 'breathe,urge,feeling,trigger,plan,decide',
+  'flow: the store asks what for': () => flowSteps(own, { type: 'store', steps: all }, []).join() === 'breathe,want,feeling,plan,decide' && !flowSteps(own, { type: 'store', steps: { ...all, checkin: false } }, []).includes('want'),
+  'grow: a repeat download adds the rest, once': () => growFlow(own, { type: 'store', steps: all }, ['breathe', 'want', 'feeling', 'plan', 'decide'], 1, 'again').join() === 'breathe,want,urge,feeling,trigger,plan,reason,task,decide',
+  'grow: a feeling keeps what was already shown': () => growFlow(own, { type: 'app', steps: all }, ['breathe', 'feeling', 'plan', 'decide'], 1, 'feeling').join() === 'breathe,feeling,urge,trigger,plan,reason,task,decide',
+  'trigger: one marked place gives its name': () => triggerTarget([{ id: 'x', type: 'store', name: 'S', enabled: true }], 'store').name === 'S',
+  'trigger: none, several or switched off stay general': () => [[], [{ type: 'app', name: 'S', enabled: true }, { type: 'app', name: 'T', enabled: true }], [{ type: 'app', name: 'S', enabled: false }]].every(list => triggerTarget(list, 'app').name === PLACES.app),
+  'trigger: other links are not triggers': () => triggerTarget([], 'now') === undefined && triggerTarget([], 'constructor') === undefined,
+  'trigger: the pass opens the matching shortcut': () => passLink({ type: 'store', allow: 5 }) === 'shortcuts://run-shortcut?name=pause-store&input=text&text=pass5',
   'import: hard hours, types and signs': () => (s => s.risk.from === '22:00' && s.risk.to === '' && s.targets.map(t => t.type).join() === 'store,browser,app' && s.events[0].signs.join() === 'hour')(cleanImport({ version: 1, risk: { from: '22:00', to: '99:00' }, targets: [{ type: 'store' }, { type: 'browser' }, { type: 'x' }], events: [{ signs: ['hour', 'x', 7] }] })),
   'import: older backup without hard hours': () => (s => s.risk.from === '' && s.events[0].signs.length === 0)(cleanImport({ version: 1, targets: [], events: [{ at: 1 }] })),
 };

@@ -1,11 +1,15 @@
 // Pure rules, no DOM. Checked by check.html.
 const FEELINGS = ['שעמום', 'לחץ', 'בדידות', 'עייפות', 'כעס', 'אחר'];
 const TRIGGERS = ['דחיתי משימה', 'סיימתי משהו', 'קיבלתי הודעה', 'נכנסתי למיטה', 'הייתה שיחה קשה', 'בלי סיבה ברורה'];
-const TYPES = ['app', 'site', 'store', 'browser'];
+// iOS cannot report a download, so the store asks. The first answer is a sign.
+const WANTS = ['משהו שכבר מחקתי', 'משהו חדש', 'עדכון', 'סתם להסתכל'];
+// Names for a stop that a shortcut opened when no single marked place fits.
+const PLACES = { app: 'האפליקציה', site: 'האתר', store: 'חנות האפליקציות', browser: 'הדפדפן' };
+const TYPES = Object.keys(PLACES);
 // Opening a marked place is one sign by itself. Each of these is one more.
 const SIGNS = {
   hour: 'שעה קשה', repeat: 'כמה עצירות ברצף', around: 'מיד אחרי עצירה במקום אחר',
-  past: 'שעה שחזרה לפני מעידות', feeling: 'הרגשה שחזרה לפני מעידות',
+  past: 'שעה שחזרה לפני מעידות', feeling: 'הרגשה שחזרה לפני מעידות', again: 'הורדה חוזרת',
 };
 const MIN_EVENTS = 10;
 const DAY = 24 * 60 * 60 * 1000;
@@ -45,10 +49,25 @@ const feelingSign = (events, feeling, now = Date.now()) =>
 // Short when opening the place is the only sign. Without a target I asked for the stop myself, so it is full.
 function flowSteps(s, target, found) {
   const on = target?.steps || { checkin: true, reason: true, task: true };
-  if (target && !found.length) return ['breathe', ...(on.checkin ? ['feeling'] : []), 'plan', 'decide'];
-  return ['breathe', ...(on.checkin ? ['urge', 'feeling', 'trigger'] : []), 'plan',
+  const start = ['breathe', ...(on.checkin && target?.type === 'store' ? ['want'] : [])];
+  if (target && !found.length) return [...start, ...(on.checkin ? ['feeling'] : []), 'plan', 'decide'];
+  return [...start, ...(on.checkin ? ['urge', 'feeling', 'trigger'] : []), 'plan',
     ...(on.reason && s.reasons.length ? ['reason'] : []), ...(on.task && s.tasks.length ? ['task'] : []), 'decide'];
 }
+
+// A sign found in the middle of a short stop: keep what was shown, then add everything else.
+function growFlow(s, target, steps, i, sign) {
+  const shown = steps.slice(0, i + 1);
+  return [...shown, ...flowSteps(s, target, [sign]).filter(step => !shown.includes(step))];
+}
+
+// Shortcuts open #flow/<type>, so no app name is ever in a link or in browser history.
+function triggerTarget(targets, type) {
+  if (!TYPES.includes(type)) return;
+  const own = targets.filter(t => t.type === type && t.enabled);
+  return own.length === 1 ? own[0] : { type, name: PLACES[type], allow: 5 };
+}
+const passLink = t => `shortcuts://run-shortcut?name=pause-${t.type}&input=text&text=pass${t.allow}`;
 
 const startOfDay = t => new Date(t).setHours(0, 0, 0, 0);
 
@@ -117,7 +136,7 @@ function cleanImport(raw) {
     plans: list(raw.plans, p => ({ from: time(p.from), to: time(p.to), feeling: pick(p.feeling, FEELINGS, ''), text: str(p.text) })),
     events: list(raw.events, e => ({
       at: num(e.at, 0, 8e15, 0), target: str(e.target, 80), outcome: pick(e.outcome, ['left', 'continued', 'abandoned'], 'abandoned'),
-      before: rate(e.before), after: rate(e.after), feeling: pick(e.feeling, FEELINGS, ''), trigger: pick(e.trigger, TRIGGERS, ''),
+      before: rate(e.before), after: rate(e.after), feeling: pick(e.feeling, FEELINGS, ''), trigger: pick(e.trigger, TRIGGERS, ''), want: pick(e.want, WANTS, ''),
       helped: str(e.helped, 120), lapse: e.lapse === true, signs: Object.keys(SIGNS).filter(k => Array.isArray(e.signs) && e.signs.includes(k)),
     })),
   };

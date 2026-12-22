@@ -14,6 +14,7 @@ Opening a marked place starts a short stop: breathe, one question, decide. Any o
 - The hour is inside the range the user marked as hard.
 - It is the third stop within 30 minutes.
 - An app store or browser is opened within 30 minutes after a stop somewhere else.
+- The user came to the store for something they had deleted before.
 - The hour or the feeling matches at least two lapses the user marked in the last 60 days.
 
 "I have an urge now" is always a full stop. The rules are in `logic.js` and run only on the device.
@@ -31,5 +32,5 @@ Serve the folder with any static server, for example `python -m http.server`. Op
 - This is a self-help tool, not treatment.
 - It is a nudge, not a blocker.
 - Data lives only in the installed app. Safari and the Home Screen app do not share it, so keep a backup file.
-- Stopping before other apps open needs iOS Shortcuts and is not connected yet. `pause-test.shortcut` is a trial only.
+- Stopping before other apps open needs an iOS Shortcuts automation that opens `#flow/app`, `#flow/store`, `#flow/site` or `#flow/browser`. `pause-test.shortcut` is a trial only.
 - An app download itself cannot be detected. The closest option is a stop when the store opens.
