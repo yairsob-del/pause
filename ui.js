@@ -50,6 +50,13 @@ function sync() {
 }
 addEventListener('storage', e => { if (e.key === KEY) sync(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+// Once per phone: everything counted before the first real use was a trial.
+try {
+  if (!localStorage.getItem(`${KEY}-reset`)) {
+    state.events = [];
+    if (save()) localStorage.setItem(`${KEY}-reset`, '1');
+  }
+} catch { /* no storage, so nothing was counted */ }
 function applyTheme() {
   const dark = state.theme === 'dark' || (state.theme === 'auto' && night.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
