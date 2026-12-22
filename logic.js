@@ -72,14 +72,15 @@ function triggerTarget(targets, type) {
 }
 // Gives the shortcut every minute of the pass as yyyyMMddHHmm, so it only has to find the current one in the text.
 // Only the store can be opened again without naming an app.
-function passLink(t, now = new Date()) {
+// The code says which app it is for. The shortcut makes it from the name, so the name itself never gets here.
+function passLink(t, code = '', now = new Date()) {
   const two = n => String(n).padStart(2, '0');
   const minutes = Array.from({ length: t.allow + 1 }, (_, i) => new Date(+now + i * 60000))
     .map(d => d.getFullYear() + [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map(two).join(''));
-  return `shortcuts://x-callback-url/run-shortcut?name=pause-stop&input=text&text=pass%20${minutes.join('%20')}${t.type === 'store' ? '&x-success=itms-apps%3A%2F%2F' : ''}`;
+  return `shortcuts://x-callback-url/run-shortcut?name=pause-stop&input=text&text=pass%20${[code, ...minutes].filter(Boolean).join('%20')}${t.type === 'store' ? '&x-success=itms-apps%3A%2F%2F' : ''}`;
 }
 // I already chose to continue and the pass should still be open. A stop now means the phone missed it.
-const passMissed = (events, allow, now = Date.now()) => events.some(e => e.outcome === 'continued' && e.at <= now && now - e.at < allow * 60000);
+const passMissed = (events, code, allow, now = Date.now()) => events.some(e => e.outcome === 'continued' && (e.code || '') === code && e.at <= now && now - e.at < allow * 60000);
 
 const startOfDay = t => new Date(t).setHours(0, 0, 0, 0);
 
@@ -147,7 +148,7 @@ function cleanImport(raw) {
     tasks: list(raw.tasks, t => ({ text: str(t.text, 120), min: num(t.min, 1, 3, 2) })),
     plans: list(raw.plans, p => ({ from: time(p.from), to: time(p.to), feeling: pick(p.feeling, FEELINGS, ''), text: str(p.text) })),
     events: list(raw.events, e => ({
-      at: num(e.at, 0, 8e15, 0), target: str(e.target, 80), outcome: pick(e.outcome, ['left', 'continued', 'abandoned'], 'abandoned'),
+      at: num(e.at, 0, 8e15, 0), target: str(e.target, 80), code: str(e.code, 64), outcome: pick(e.outcome, ['left', 'continued', 'abandoned'], 'abandoned'),
       before: rate(e.before), after: rate(e.after), feeling: pick(e.feeling, FEELINGS, ''), trigger: pick(e.trigger, TRIGGERS, ''), want: pick(e.want, WANTS, ''),
       helped: str(e.helped, 120), lapse: e.lapse === true, signs: Object.keys(SIGNS).filter(k => Array.isArray(e.signs) && e.signs.includes(k)),
     })),
