@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Pause checks</title>
+<pre id="out"></pre>
+<script src="logic.js"></script>
+<script>
+const at = (h, m = 0) => new Date(2026, 0, 5, h, m);
+const event = (outcome, hour) => ({ at: at(hour).getTime(), outcome, feeling: 'לחץ' });
+const demo = demoState();
+const round = cleanImport(JSON.parse(JSON.stringify(demo)));
+const nasty = cleanImport({ version: 1, events: [{ at: 'x', outcome: 'hack', before: 99 }], targets: [null, { from: '99:99' }], reasons: [{ photo: 'https://example.com/a.png' }] });
+const throws = f => { try { f(); return false; } catch { return true; } };
+const ten = insights(Array.from({ length: 10 }, (_, i) => event(i < 7 ? 'left' : 'continued', 23)), at(23, 30).getTime());
+const checks = {
+  'hours: inside a day range': inHours('09:00', '17:00', at(9)) && !inHours('09:00', '17:00', at(17)),
+  'hours: across midnight': inHours('22:00', '06:00', at(23)) && inHours('22:00', '06:00', at(5, 59)) && !inHours('22:00', '06:00', at(6)),
+  'hours: empty means all day': inHours('', '', at(3)),
+  'plan: needs hour and feeling': planMatches({ from: '23:00', to: '05:00', feeling: 'לחץ' }, 'לחץ', at(1)) && !planMatches({ from: '23:00', to: '05:00', feeling: 'לחץ' }, 'כעס', at(1)),
+  'insights: hidden below 10': !insights([event('left', 1)]).enough && ten.enough,
+  'insights: numbers': ten.share === 70 && ten.hours[23] === 10 && ten.days[13].left === 7 && ten.days[13].other === 3,
+  'insights: mean change, unrated skipped': (s => s.before === 7 && s.after === 4.5)(insights([{ at: 1, before: 8, after: 5 }, { at: 1, before: 6, after: 4 }, { at: 1, before: 9, after: null }])),
+  'import: round trip': JSON.stringify(round.events.map(e => [e.at, e.outcome, e.before, e.after, e.feeling])) === JSON.stringify(demo.events.map(e => [e.at, e.outcome, e.before, e.after, e.feeling])) && round.plans[0].text === demo.plans[0].text,
+  'import: cleans bad values': nasty.events[0].outcome === 'abandoned' && nasty.events[0].before === 10 && nasty.targets.length === 1 && nasty.targets[0].from === '' && nasty.reasons[0].photo === '',
+  'import: rejects other files': throws(() => cleanImport({})) && throws(() => cleanImport(null)),
+  'contact: links': contactLink({ phone: '050-000 0000', via: 'wa' }) === 'https://wa.me/972500000000' && contactLink({ phone: '1201', via: 'tel' }) === 'tel:1201' && contactLink({ phone: '', via: 'tel' }) === '',
+};
+document.getElementById('out').textContent = Object.entries(checks).map(([k, ok]) => `${ok ? 'ok  ' : 'FAIL'} ${k}`).join('\n');
+</script>
