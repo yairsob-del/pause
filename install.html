@@ -1,23 +1,38 @@
 <!doctype html>
-<html lang="he" dir="rtl">
+<html lang="he" dir="rtl" translate="no">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'">
 <meta name="robots" content="noindex">
+<meta name="google" content="notranslate">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
-<title>Pause: קיצור ניסיון</title>
+<title>Pause: חיבור לאייפון</title>
 </head>
 <body>
 <div id="app">
-<main class="flow-main">
-<h1>קיצור הניסיון</h1>
-<p class="lead">להקיש על הכפתור הראשון.</p>
-<p><a class="primary" href="shortcuts://import-shortcut?url=https%3A%2F%2Fyairsob-del.github.io%2Fpause%2Fpause-test.shortcut&amp;name=pause-test">1. לפתוח בקיצורים</a></p>
-<p class="lead">אם לא נפתח כלום או מופיעה שגיאה:</p>
+<main class="flow-main install">
+<h1>לחבר את Pause</h1>
+<p class="lead">פעם אחת, אחרי העדכון ל-iOS 27.</p>
 <!-- Safari shows a .shortcut file as text, but it saves a zip. -->
-<p><a class="plain" href="pause-test.zip">2. להוריד קובץ ZIP</a></p>
+<p><a class="primary" href="pause-stop.zip">להוריד את הקיצור</a></p>
+<ol class="card">
+<li>באפליקציה <b>קבצים</b>, בתוך <b>הורדות</b>, להקיש על <b>pause-stop.zip</b> ואז על הקובץ שנוצר לידו.</li>
+<li>להקיש על <b>הוספת קיצור</b>.</li>
+<li>כשמופיעה השאלה, לבחור את <b>App Store</b> ועוד אפליקציות אם רוצים, ולהדליק את האוטומציה.</li>
+<li>לפתוח את <b>App Store</b>. אם האייפון מבקש רשות, לאשר. Pause ייפתח.</li>
+</ol>
+<details>
+<summary class="plain">לא הופיעה שאלה על אפליקציות</summary>
+<h2>אם לא הופיעה שאלה</h2>
+<ol class="card">
+<li>ב<b>קיצורים</b>, תחת <b>פעולות אוטומטיות</b>, להקיש על <b>+</b> ואז על <b>יישום</b>.</li>
+<li>לבחור את <b>App Store</b> ועוד אפליקציות, ולסמן <b>נפתח</b> ו<b>הפעלה מיידית</b>.</li>
+<li>להקיש על <b>הבא</b> ולבחור את <b>pause-stop</b>.</li>
+</ol>
+</details>
+<p class="muted small">כדי להפסיק בכל רגע: לכבות את האוטומציה באפליקציה קיצורים.</p>
 </main>
 </div>
 </body>

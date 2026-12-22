@@ -152,6 +152,11 @@ details[open] > summary { display: none; }
 .thumb { inline-size: 3.5rem; block-size: 3.5rem; object-fit: cover; border-radius: .75rem; flex: none !important; }
 .signs { display: grid; gap: .375rem; padding-inline-start: 1.25rem; list-style: disc; }
 .signs ::marker { color: var(--accent); }
+.install { gap: 1.25rem; }
+.install b { white-space: nowrap; }
+.install details h2 { margin-block-end: .75rem; }
+.install ol { list-style: decimal; padding-inline-start: 2.75rem; }
+.install ::marker { color: var(--accent); font-weight: 700; }
 .plan-if { color: var(--muted); }
 .plan-then { font-size: 1.25rem; line-height: 1.4; font-weight: 700; text-wrap: pretty; }
 

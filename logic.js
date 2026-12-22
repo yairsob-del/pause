@@ -67,7 +67,12 @@ function triggerTarget(targets, type) {
   const own = targets.filter(t => t.type === type && t.enabled);
   return own.length === 1 ? own[0] : { type, name: PLACES[type], allow: 5 };
 }
-const passLink = t => `shortcuts://run-shortcut?name=pause-${t.type}&input=text&text=pass${t.allow}`;
+// Gives the shortcut the end of the pass as yyyyMMddHHmm. Only the store can be opened again without naming an app.
+function passLink(t, now = new Date()) {
+  const d = new Date(+now + t.allow * 60000), two = n => String(n).padStart(2, '0');
+  const end = d.getFullYear() + [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map(two).join('');
+  return `shortcuts://x-callback-url/run-shortcut?name=pause-stop&input=text&text=pass%20${end}${t.type === 'store' ? '&x-success=itms-apps%3A%2F%2F' : ''}`;
+}
 
 const startOfDay = t => new Date(t).setHours(0, 0, 0, 0);
 
