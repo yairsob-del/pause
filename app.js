@@ -321,6 +321,7 @@ const STEPS = {
     const n = state.events.filter(avoided).length;
     step([h('h1', { class: 'breath above', tabindex: -1 }, 'יצאתי'), h('p', { class: 'lead above' }, n === 1 ? 'זו הפעם הראשונה שבחרתי לצאת.' : `בחרתי לצאת ${times(n)} עד היום.`),
       flow.ev.signs.includes('hour') && h('p', { class: 'lead above' }, 'הצעד הבא: הטלפון לטעינה, מחוץ לחדר.')], btn('primary', 'סיום', () => go('home')));
+    root.append(sheet([group('חשוב לדעת', h('ul', { class: 'rows' }, plainTruths.map(t => h('li', {}, h('b', {}, t.text)))))]));
     root.querySelector('.flow-main').classList.add('still');
     sea(() => ({ y: innerHeight * .68, storm: 0, sun: 1, r: Math.min(innerWidth * .26, innerHeight * .13), x: 1 }), 3200, 'breath');
   },
@@ -416,10 +417,11 @@ function after() {
   ], { tab: 'home' });
 }
 
+const plainTruths = TRUTHS.filter(t => typeof t.text === 'string');
 function know() {
   const item = (text, more, by, url) => card(h('h2', {}, text), h('p', {}, more), by && h('p', { class: 'small', dir: 'ltr' }, link('link', by, url)));
   page('חשוב לדעת', 'רוב המחקרים נעשו על עישון, אלכוהול ושימוש בטלפון. הם לא מבטיחים מה יעבוד אצלי.', [
-    TRUTHS.filter(t => typeof t.text === 'string').map(t => item(t.text, t.more, t.by, t.url)),
+    plainTruths.map(t => item(t.text, t.more, t.by, t.url)),
     item('למה לרשום', 'ב-138 מחקרים, מי שעקב אחרי ההתקדמות שלו הגיע ליעד יותר ממי שלא עקב.', 'Harkin et al., 2016', 'https://doi.org/10.1037/bul0000025'),
     item('למה קשוח, אבל בלי נזיפות', 'סקירה של ארבעה עשורים לא מצאה ניסוי שבו עימות עזר בגמילה. בושה דווקא נקשרה לחזרה לשתייה. לכן הקשיחות כאן היא נגד התירוצים, לא נגדי.', 'White & Miller, 2007. Randles & Tracy, 2013', 'https://www.chestnut.org/Resources/849ce299-9728-4e63-9c0a-68012b87e745/2007-Confrontation-in-Addiction-Treatment.pdf'),
   ], { back: '#setup' });

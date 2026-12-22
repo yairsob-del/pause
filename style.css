@@ -61,6 +61,8 @@ button, summary { cursor: pointer; }
 .flow-main { flex: 1; display: flex; flex-direction: column; gap: .5rem; padding-block: 2rem 1.75rem; }
 .flow-main > .above { animation: arrive .5s cubic-bezier(.22, 1, .36, 1) backwards; }
 .flow-main.still { text-align: center; }
+/* Leaves the top of the sheet in view below the button. */
+.flow-main:has(~ .sheet) { min-block-size: calc(100svh - 11rem); }
 .sheet > div > * { animation: arrive .45s cubic-bezier(.22, 1, .36, 1) backwards; }
 @keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
 .lead { font-size: 1.125rem; }
