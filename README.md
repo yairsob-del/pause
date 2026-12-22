@@ -31,5 +31,5 @@ Serve the folder with any static server, for example `python -m http.server`. Op
 - This is a self-help tool, not treatment.
 - It is a nudge, not a blocker.
 - Data lives only on the device. The browser and the Home Screen app do not share it, and shortcuts open the browser, so stops they start are saved there.
-- Stopping before other apps open needs an iOS Shortcuts automation that opens `#flow/app`, `#flow/store`, `#flow/site` or `#flow/browser`. `pause-stop.zip` holds a ready shortcut, and `install.html` explains how to add it.
+- Stopping before other apps open needs an iOS Shortcuts automation that opens `#flow/app`, `#flow/store`, `#flow/site` or `#flow/browser`. `pause-v4.zip` holds a ready shortcut, and `install.html` explains how to add it.
 - An app download itself cannot be detected. The closest option is a stop when the store opens.

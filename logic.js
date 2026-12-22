@@ -70,12 +70,16 @@ function triggerTarget(targets, type) {
   const own = targets.filter(t => t.type === type);
   return own.length === 1 ? own[0] : { type, name: PLACES[type], allow: 5 };
 }
-// Gives the shortcut the end of the pass as yyyyMMddHHmm. Only the store can be opened again without naming an app.
+// Gives the shortcut every minute of the pass as yyyyMMddHHmm, so it only has to find the current one in the text.
+// Only the store can be opened again without naming an app.
 function passLink(t, now = new Date()) {
-  const d = new Date(+now + t.allow * 60000), two = n => String(n).padStart(2, '0');
-  const end = d.getFullYear() + [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map(two).join('');
-  return `shortcuts://x-callback-url/run-shortcut?name=pause-stop&input=text&text=pass%20${end}${t.type === 'store' ? '&x-success=itms-apps%3A%2F%2F' : ''}`;
+  const two = n => String(n).padStart(2, '0');
+  const minutes = Array.from({ length: t.allow + 1 }, (_, i) => new Date(+now + i * 60000))
+    .map(d => d.getFullYear() + [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map(two).join(''));
+  return `shortcuts://x-callback-url/run-shortcut?name=pause-stop&input=text&text=pass%20${minutes.join('%20')}${t.type === 'store' ? '&x-success=itms-apps%3A%2F%2F' : ''}`;
 }
+// I already chose to continue and the pass should still be open. A stop now means the phone missed it.
+const passMissed = (events, allow, now = Date.now()) => events.some(e => e.outcome === 'continued' && e.at <= now && now - e.at < allow * 60000);
 
 const startOfDay = t => new Date(t).setHours(0, 0, 0, 0);
 

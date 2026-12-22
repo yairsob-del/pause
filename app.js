@@ -143,6 +143,8 @@ function startFlow(targetId) {
   const target = opened || state.targets.find(t => t.id === targetId);
   // The shortcut cannot know my settings, so a place that is off now goes straight to the pass and is not logged.
   if (opened && !stopsNow(target)) { flow = { target, opened: true, off: true, i: 0, steps: ['continued'] }; return; }
+  // Continuing is always allowed, so a missed pass never leads to a second stop.
+  if (opened && passMissed(state.events, target.allow)) { flow = { target, opened: true, missed: true, i: 0, steps: ['continued'] }; return; }
   const found = target ? signs(state, target) : [];
   // Logged as abandoned first. The answer updates it, so closing the page needs no handler.
   const ev = { id: uid(), at: Date.now(), target: target?.name || '', outcome: 'abandoned', before: null, after: null, feeling: '', trigger: '', helped: '', lapse: false, signs: found };
@@ -307,7 +309,7 @@ const STEPS = {
     sea(() => ({ y: innerHeight * .68, storm: 0, sun: 1, r: Math.min(innerWidth * .26, innerHeight * .13), x: 1 }), 3200, 'breath');
   },
   continued() {
-    step([h('h1', { class: 'breath above', tabindex: -1 }, flow.off ? 'בלי עצירה' : 'ממשיכים'), h('p', { class: 'lead above' }, flow.off ? 'לפי ההגדרות שלי, עכשיו לא עוצרים כאן.' : flow.target ? `לא תהיה כאן עצירה נוספת במשך ${mins(flow.target.allow)}.` : 'אפשר לחזור לכאן בכל רגע.')],
+    step([h('h1', { class: 'breath above', tabindex: -1 }, flow.off || flow.missed ? 'בלי עצירה' : 'ממשיכים'), h('p', { class: 'lead above' }, flow.off ? 'לפי ההגדרות שלי, עכשיו לא עוצרים כאן.' : flow.missed ? 'כבר בחרתי להמשיך, אבל האייפון לא קלט את זה. אם זה חוזר שוב, מוחקים את pause-stop באפליקציה קיצורים והכול נפתח כרגיל.' : flow.target ? `לא תהיה כאן עצירה נוספת במשך ${mins(flow.target.allow)}.` : 'אפשר לחזור לכאן בכל רגע.')],
       flow.opened ? link('primary', `לפתוח ל${flow.target.allow === 1 ? '' : '-'}${mins(flow.target.allow)}`, passLink(flow.target)) : btn('primary', 'סיום', () => go('home')));
     sea(() => ({ y: innerHeight * .66, storm: .1, sun: .5, r: Math.min(innerWidth * .19, 84) }), 1800);
   },
