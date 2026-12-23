@@ -1,6 +1,6 @@
 // Offline copy of the whole app. Raise VERSION with every release, or phones keep the old files.
 // Raise the same number after the file names in index.html and install.html, so a browser never mixes two releases.
-const VERSION = 'pause-22';
+const VERSION = 'pause-23';
 const FILES = ['./', 'style.css', 'rubik-hebrew.woff2', 'rubik-latin.woff2', 'content.js', 'logic.js', 'sea.js', 'ui.js', 'flow.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', event => event.waitUntil((async () => {
