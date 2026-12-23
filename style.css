@@ -200,6 +200,14 @@ details[open] > summary { display: none; }
 .dot.other { background: var(--tint); border: 1.5px solid var(--off); }
 .ten { display: flex; flex-wrap: wrap; gap: .375rem; justify-content: space-between; }
 .week .now { font-weight: 700; }
+.month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.month button { display: grid; justify-items: center; align-content: center; gap: 3px; min-block-size: 2.75rem; padding: 0; border: 0; background: none; border-radius: .5rem; }
+.month button:disabled { opacity: .35; }
+.month .now { box-shadow: inset 0 0 0 1.5px var(--accent); font-weight: 700; }
+.month [aria-pressed="true"] { background: var(--tint); }
+.month .marks { display: flex; gap: 2px; block-size: .5625rem; }
+.month .dot { inline-size: .5625rem; block-size: .5625rem; }
+.row > .link:disabled { opacity: .35; }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
 .legend span { display: inline-flex; align-items: center; gap: .5rem; }
 .read { font-weight: 600; }

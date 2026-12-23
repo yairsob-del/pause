@@ -189,18 +189,49 @@ function changeChart(before, after) {
       h('span', { class: 'from', '--at': `${before * 10}%` }, h('b', { class: 'num' }, `לפני ${before}`)), h('span', { class: 'to', '--at': `${after * 10}%` }, h('b', { class: 'num' }, `אחרי ${after}`))));
 }
 
+const OUTCOMES = { left: 'יצאתי', continued: 'המשכתי', abandoned: 'נסגר באמצע' };
+const recordRow = e => h('li', {}, h('span', { class: 'text' }, h('b', {}, e.outcome !== 'noted' ? OUTCOMES[e.outcome] : e.lapse ? 'מעידה שרשמתי' : 'דחף שעבר'), h('span', { class: 'muted small' }, e.outcome === 'noted' ? when(e.at) : stopLine(e)), e.note && h('span', { class: 'small' }, e.note), signText(e) && h('span', { class: 'muted small' }, signText(e))),
+  e.outcome !== 'noted' && h('label', { class: 'lapse small' }, h('span', {}, 'מעידה'), h('input', { type: 'checkbox', checked: e.lapse, onchange: ev => { e.lapse = ev.target.checked; save(); render(); } })), removeBtn('events', e, when(e.at)));
+
+// The open month (0 is this one) and day stay here, so removing a record does not jump back to today.
+let calMonth = 0, calDay = 0;
+function calendarCard() {
+  const box = h('div', { class: 'stack' });
+  const draw = () => {
+    const now = new Date(), y = now.getFullYear(), m = now.getMonth() + calMonth;
+    const first = new Date(y, m, 1), name = first.toLocaleDateString('he-IL', { month: 'long', year: 'numeric' });
+    const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
+      const at = new Date(y, m, i + 1).getTime(), own = state.events.filter(e => startOfDay(e.at) === at);
+      return { n: i + 1, at, own, good: own.filter(avoided).length, bad: own.filter(e => e.lapse).length };
+    });
+    const sum = k => days.reduce((n, d) => n + d[k], 0), open = days.find(d => d.at === calDay);
+    const step = (text, by, off) => h('button', { class: 'link', type: 'button', disabled: off, onclick: () => { calMonth += by; draw(); } }, text);
+    box.replaceChildren(...[
+      h('div', { class: 'row' }, step('הקודם', -1), h('b', { class: 'text', role: 'status' }, name), step('הבא', 1, calMonth === 0)),
+      h('div', { class: 'month' }, [...'אבגדהוש'].map(c => h('span', { class: 'muted small', 'aria-hidden': 'true' }, `${c}׳`)),
+        Array.from({ length: first.getDay() }, () => h('span')),
+        days.map(d => h('button', { type: 'button', class: d.at === startOfDay(Date.now()) && 'now', 'aria-pressed': String(d === open), disabled: d.at > Date.now(),
+          'aria-label': `${d.n} ב${name}, נמנעו: ${d.good}, מעידות: ${d.bad}`, onclick: () => { calDay = d.at; draw(); box.querySelector('[aria-pressed="true"]').focus(); } },
+          h('span', { class: 'num' }, String(d.n)), h('span', { class: 'marks' }, d.good > 0 && h('i', { class: 'dot' }), d.bad > 0 && h('i', { class: 'dot other' }))))),
+      legend('נמנעו', 'מעידות'),
+      h('p', { class: 'muted small' }, `בחודש הזה: נמנעו ${sum('good')}, מעידות ${sum('bad')}. לחיצה על יום מציגה את הרישום.`),
+      open && (open.own.length ? h('ul', { class: 'rows' }, open.own.map(recordRow)) : h('p', { class: 'small' }, 'אין רישום ביום הזה.')),
+    ].filter(Boolean));
+  };
+  draw();
+  return group('לוח שנה', box);
+}
+
 function insightsPage() {
   const s = insights(state.events);
   const names = Object.fromEntries([...DRILLS, ...state.tasks].map(d => [d.id, d.text])), moment = pattern(state.events);
-  const outcomes = { left: 'יצאתי', continued: 'המשכתי', abandoned: 'נסגר באמצע' };
   const recent = state.events.slice(-12).reverse();
   const list = recent.length > 0 && group('רישום אחרון', h('p', { class: 'muted small' }, 'רק אני מחליט אם משהו היה מעידה.'),
-    h('ul', { class: 'rows' }, recent.map(e => h('li', {}, h('span', { class: 'text' }, h('b', {}, e.outcome !== 'noted' ? outcomes[e.outcome] : e.lapse ? 'מעידה שרשמתי' : 'דחף שעבר'), h('span', { class: 'muted small' }, e.outcome === 'noted' ? when(e.at) : stopLine(e)), e.note && h('span', { class: 'small' }, e.note), signText(e) && h('span', { class: 'muted small' }, signText(e))),
-      e.outcome !== 'noted' && h('label', { class: 'lapse small' }, h('span', {}, 'מעידה'), h('input', { type: 'checkbox', checked: e.lapse, onchange: ev => { e.lapse = ev.target.checked; save(); render(); } })), removeBtn('events', e, when(e.at))))));
-  if (!s.enough) return page('עוד מוקדם לראות דפוס', `אחרי ${MIN_EVENTS} עצירות יופיעו כאן השעות וההרגשות שחוזרות.`, [recordCards(), card(h('h2', {}, `${s.total} מתוך ${MIN_EVENTS}`),
+    h('ul', { class: 'rows' }, recent.map(recordRow)));
+  if (!s.enough) return page('עוד מוקדם לראות דפוס', `אחרי ${MIN_EVENTS} עצירות יופיעו כאן השעות וההרגשות שחוזרות.`, [calendarCard(), recordCards(), card(h('h2', {}, `${s.total} מתוך ${MIN_EVENTS}`),
     h('div', { class: 'ten', 'aria-hidden': 'true' }, Array.from({ length: MIN_EVENTS }, (_, i) => h('i', { class: i < s.total ? 'dot' : 'dot other' })))), list], { tab: 'insights' });
   page(`ב-${s.share}% מהעצירות בחרתי לצאת`, '', [
-    recordCards(), moment && planFor('הרגע שחוזר הכי הרבה', moment),
+    calendarCard(), recordCards(), moment &&planFor('הרגע שחוזר הכי הרבה', moment),
     rankChart('מה מוריד לי את הדחף, בנקודות', helps(state.events).filter(([id]) => names[id]).map(([id, fall]) => [names[id], fall])),
     s.before != null && changeChart(s.before, s.after), daysChart(s.days), hoursChart(s.hours),
     rankChart('מה הרגשתי', s.feelings), rankChart('מה קרה רגע לפני', s.triggers), list], { tab: 'insights' });

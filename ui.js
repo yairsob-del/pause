@@ -53,10 +53,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) sync
 // Once per phone: everything counted before the first real use was a trial.
 try {
   if (!localStorage.getItem(`${KEY}-reset`)) {
-    state.events = [];
+    // Only what came before the reset was released, so a late update never takes a real record.
+    state.events = state.events.filter(e => e.at > Date.parse('2026-12-22T17:26:00+02:00'));
     if (save()) localStorage.setItem(`${KEY}-reset`, '1');
   }
 } catch { /* no storage, so nothing was counted */ }
+// The record is kept for good, so the browser is asked not to clear it when space runs low.
+navigator.storage?.persist?.().catch(() => {});
 function applyTheme() {
   const dark = state.theme === 'dark' || (state.theme === 'auto' && night.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
